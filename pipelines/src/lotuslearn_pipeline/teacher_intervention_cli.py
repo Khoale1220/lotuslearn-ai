@@ -10,6 +10,7 @@ from uuid import UUID
 import psycopg
 
 from lotuslearn_pipeline.teacher_interventions import (
+    canonicalize_teacher_intervention,
     persist_teacher_intervention,
 )
 
@@ -77,7 +78,10 @@ def _normalize_repository_result(
         if not isinstance(intervention, dict):
             raise RuntimeError("repository returned invalid intervention")
 
-        return intervention, bool(created)
+        if type(created) is not bool:
+            raise RuntimeError("repository returned invalid created flag")
+
+        return intervention, created
 
     if isinstance(result, dict):
         if "intervention" in result and "created" in result:
@@ -87,7 +91,10 @@ def _normalize_repository_result(
             if not isinstance(intervention, dict):
                 raise RuntimeError("repository returned invalid intervention")
 
-            return intervention, bool(created)
+            if type(created) is not bool:
+                raise RuntimeError("repository returned invalid created flag")
+
+            return intervention, created
 
     raise RuntimeError("repository returned unsupported result")
 
@@ -109,6 +116,7 @@ def main() -> int:
 
     try:
         payload = _read_payload()
+        expected = canonicalize_teacher_intervention(payload)
 
         with psycopg.connect(database_url) as connection:
             with connection.cursor() as cursor:
@@ -116,8 +124,23 @@ def main() -> int:
                     cursor,
                     payload,
                 )
+                intervention, created = _normalize_repository_result(raw_result)
+                try:
+                    # Canonicalization can derive a command identity from
+                    # provenance, but an ACK must explicitly attest a
+                    # non-NULL effective analysis identity.
+                    if (
+                        expected["analysisKey"] is not None
+                        and intervention.get("analysisKey") is None
+                    ):
+                        raise ValueError("repository acknowledgement missing analysisKey")
 
-        intervention, created = _normalize_repository_result(raw_result)
+                    canonical_ack = canonicalize_teacher_intervention(intervention)
+                except (TypeError, ValueError) as exc:
+                    raise RuntimeError("repository returned invalid acknowledgement") from exc
+                if canonical_ack != expected:
+                    raise RuntimeError("repository returned mismatched acknowledgement")
+                intervention = canonical_ack
 
         _emit(
             {

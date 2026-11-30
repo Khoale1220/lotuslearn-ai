@@ -27,6 +27,13 @@ function requireStudentKey(value) {
 }
 
 function normalizeDisplayLabel(record, studentKey) {
+  if (record && typeof record.safeLabel === "string") {
+    const safeLabel = record.safeLabel.trim();
+    if (safeLabel.length > 0) {
+      return safeLabel;
+    }
+  }
+
   if (
     record &&
     typeof record.displayLabel === "string" &&
