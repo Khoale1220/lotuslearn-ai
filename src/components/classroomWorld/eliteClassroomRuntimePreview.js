@@ -144,7 +144,9 @@ function createEliteClassroomRuntimePreview({
 
   try {
     surfaceTextures = createEliteSurfaceTextures(palette.id);
-    shell = createEliteClassroomWallShell({ scene, palette });
+    shell = createEliteClassroomWallShell({
+      scene, palette, surfaceTextures
+    });
     furniture = createEliteClassroomFurnitureV1({
       scene,
       palette,
@@ -158,6 +160,10 @@ function createEliteClassroomRuntimePreview({
       const geometry = new THREE.BoxGeometry(...size);
       const material = new THREE.MeshStandardMaterial({
         color,
+        normalMap: name === "elite-floor"
+          ? surfaceTextures.floorNormal
+          : null,
+        normalScale: new THREE.Vector2(0.07, 0.07),
         map: name === "elite-floor"
           ? surfaceTextures.floor
           : name === "elite-blackboard"

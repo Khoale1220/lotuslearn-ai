@@ -33,6 +33,8 @@ function createEliteClassroomFurnitureV1({
     top: new THREE.MeshStandardMaterial({
       color: palette.colors.deskTop,
       map: surfaceTextures?.deskTop ?? null,
+      normalMap: surfaceTextures?.deskTopNormal ?? null,
+      normalScale: new THREE.Vector2(0.075, 0.075),
       roughness: 0.82
     }),
     metal: new THREE.MeshStandardMaterial({
