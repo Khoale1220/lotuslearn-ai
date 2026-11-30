@@ -1,5 +1,8 @@
 # LotusLearn - Data Architecture and Engineering Foundation
 
+> Historical foundation document. Conceptual interface sketches describe the original domain design, not the current implementation language or executable schemas. For current runtime ownership, storage and analytical boundaries, see [Architecture and data flow](ARCHITECTURE.md).
+> The canonical analytical event contract is defined in [the repository schema](../contracts/analytical_event.schema.json).
+
 ## 1. Executive Summary
 
 This document specifies the data engineering foundation and data science readiness framework for LotusLearn. It establishes:

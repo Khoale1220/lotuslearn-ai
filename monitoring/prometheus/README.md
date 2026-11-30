@@ -11,9 +11,15 @@ database migrations, or execution-health classification.
 
 The existing execution-health CLI supports Prometheus exposition output.
 
-The current CLI is a one-shot command, not an HTTP metrics exporter.
-Production activation requires a supported collection mechanism such
-as an exporter or a correctly maintained textfile collector.
+The execution-health CLI remains a one-shot command. The optional
+monitoring integration provides an HTTP execution-health exporter.
+
+See [Monitoring integration](../INTEGRATION.md) and
+[Monitoring reliability](../RELIABILITY.md) for the current
+configuration and isolated verification procedures.
+
+Production activation still requires approved receiver configuration,
+real delivery verification and an operational owner.
 
 Do not expose the database connection string to Prometheus.
 
