@@ -5,6 +5,42 @@ import {
   getWallSegments
 } from "./eliteClassroomGeometry.js";
 
+// HD-only deterministic fabric weave. Generated once, never per frame.
+function createShadeWeaveNormal() {
+  const size = 64;
+  const pixels = new Uint8Array(size * size * 4);
+  const tau = Math.PI * 2;
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const nx = 0.055 * Math.sin(tau * 8 * x / size)
+        + 0.020 * Math.cos(tau * 3 * y / size);
+      const ny = 0.050 * Math.cos(tau * 8 * y / size);
+      const inv = 1 / Math.hypot(nx, ny, 1);
+      const i = (y * size + x) * 4;
+
+      pixels[i] = Math.round(127.5 * (1 + nx * inv));
+      pixels[i + 1] = Math.round(127.5 * (1 + ny * inv));
+      pixels[i + 2] = Math.round(127.5 * (1 + inv));
+      pixels[i + 3] = 255;
+    }
+  }
+
+  const texture = new THREE.DataTexture(
+    pixels, size, size, THREE.RGBAFormat
+  );
+  texture.name = "elite-hd-shade-fabric-normal";
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(6, 10);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 function createEliteClassroomVisualDetailsE5({
   scene,
   palette = getEliteClassroomPalette()
@@ -59,8 +95,16 @@ function createEliteClassroomVisualDetailsE5({
     vent: new THREE.MeshStandardMaterial({
       color: palette.colors.vent,
       roughness: 0.85
-    })
-  };
+    })  };
+
+  const shadeWeaveNormal = palette.id === "hd"
+    ? createShadeWeaveNormal()
+    : null;
+
+  if (shadeWeaveNormal) {
+    materials.shade.normalMap = shadeWeaveNormal;
+    materials.shade.normalScale.set(0.12, 0.12);
+  }
 
   function box(name, size, position, material) {
     const geometry = new THREE.BoxGeometry(...size);
@@ -150,9 +194,10 @@ function createEliteClassroomVisualDetailsE5({
   );
 
   const shades = [];
-  const openness = [];
-  const housings = [];
+  const openness = [];  const housings = [];
   const mullions = [];
+  const hdFrameDetails = [];
+  const hdHousingSeams = [];
 
   windows.forEach((opening, index) => {
     const innerX = -room.width / 2 + 0.11;
@@ -183,9 +228,7 @@ function createEliteClassroomVisualDetailsE5({
 
     shade.visible = false;
     shades.push(shade);
-    openness.push(1);
-
-    housings.push([
+    openness.push(1);    housings.push([
       innerX + 0.11,
       opening.sill + opening.height + 0.065,
       opening.center,
@@ -193,19 +236,97 @@ function createEliteClassroomVisualDetailsE5({
       0.13,
       opening.width + 0.07
     ]);
+
+    if (palette.id === "hd") {
+      for (const side of [-1, 1]) {
+        hdFrameDetails.push([
+          innerX + 0.083,
+          midY,
+          opening.center + side * (opening.width / 2 - 0.05),
+          0.012,
+          opening.height - 0.12,
+          0.014
+        ]);
+
+        hdHousingSeams.push([
+          innerX + 0.163,
+          opening.sill + opening.height + 0.065,
+          opening.center + side * (opening.width / 2 + 0.018),
+          0.01,
+          0.095,
+          0.012
+        ]);
+      }
+
+      for (const edgeY of [
+        opening.sill + 0.05,
+        opening.sill + opening.height - 0.05
+      ]) {
+        hdFrameDetails.push([
+          innerX + 0.083,
+          edgeY,
+          opening.center,
+          0.012,
+          0.014,
+          opening.width - 0.12
+        ]);
+      }
+    }
   });
 
   repeatedBoxes(
     "elite-window-mullions",
     materials.frame,
     mullions
-  );
-
-  repeatedBoxes(
+  );  repeatedBoxes(
     "elite-roller-shade-housings",
     materials.frame,
     housings
   );
+
+  if (palette.id === "hd") {
+    const entrance = room.openings.find(
+      opening => opening.kind === "door" && opening.wall === "right"
+    );
+
+    if (!entrance) {
+      throw new Error("HF05B_DOOR_OPENING_MISSING");
+    }
+
+    // Static trim belongs to the wall jamb, not the animated leaf.
+    const doorX = room.width / 2 - room.wallThickness / 2 - 0.02;
+
+    for (const side of [-1, 1]) {
+      hdFrameDetails.push([
+        doorX,
+        entrance.height / 2,
+        entrance.center + side * (entrance.width / 2 + 0.028),
+        0.014,
+        entrance.height - 0.08,
+        0.014
+      ]);
+    }
+
+    hdFrameDetails.push([
+      doorX,
+      entrance.height + 0.025,
+      entrance.center,
+      0.014,
+      0.014,
+      entrance.width + 0.07
+    ]);
+
+    for (const [name, material, transforms] of [
+      ["elite-hd-window-door-microtrim", materials.frame, hdFrameDetails],
+      ["elite-hd-shade-housing-seams", materials.vent, hdHousingSeams]
+    ]) {
+      const detail = repeatedBoxes(name, material, transforms);
+      detail.castShadow = false;
+      detail.receiveShadow = false;
+      detail.userData.visualOnly = true;
+      detail.raycast = function noArchitecturalDetailRaycast() {};
+    }
+  }
 
   // Six decorative LED panels, sharing only two draw-call groups.
   const ledFrames = [];
@@ -511,7 +632,7 @@ function createEliteClassroomVisualDetailsE5({
 
       for (const geometry of geometries) {
         geometry.dispose();
-      }
+      }      shadeWeaveNormal?.dispose();
 
       for (const material of Object.values(materials)) {
         material.dispose();
