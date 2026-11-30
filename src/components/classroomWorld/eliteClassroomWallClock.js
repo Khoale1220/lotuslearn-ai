@@ -147,7 +147,8 @@ function resolveWallClockPlacement({
 function createEliteClassroomWallClock({
   scene,
   interiorRoots = [],
-  now = Date.now
+  now = Date.now,
+  mode = "retro"
 } = {}) {
   if (!scene?.isScene) {
     throw new TypeError("THREE.Scene required");
@@ -155,6 +156,10 @@ function createEliteClassroomWallClock({
 
   if (typeof now !== "function") {
     throw new TypeError("Clock time provider required");
+  }
+
+  if (mode !== "hd" && mode !== "retro") {
+    throw new RangeError("Unsupported clock presentation mode");
   }
 
   if (scene.getObjectByName(CLOCK_NAME)) {
@@ -351,6 +356,27 @@ function createEliteClassroomWallClock({
       mark.rotateZ(-i * TAU / 12);
 
       staticParts.push(colored(mark, COLORS.ink));
+    }
+
+    // HF05C: finer dial detail only in HD.
+    // Keep the same static merged mesh and all three hands.
+    if (mode === "hd") {
+      for (let i = 0; i < 60; i++) {
+        if (i % 5 === 0) continue;
+
+        const tick = new THREE.BoxGeometry(
+          0.0022, 0.0075, 0.0018
+        );
+        tick.translate(0, 0.195, 0.0505);
+        tick.rotateZ(-i * TAU / 60);
+        staticParts.push(colored(tick, COLORS.ink));
+      }
+
+      const dialRing = new THREE.TorusGeometry(
+        0.209, 0.0015, 4, 48
+      );
+      dialRing.translate(0, 0, 0.049);
+      staticParts.push(colored(dialRing, COLORS.rim));
     }
 
     const merged = mergeGeometries(

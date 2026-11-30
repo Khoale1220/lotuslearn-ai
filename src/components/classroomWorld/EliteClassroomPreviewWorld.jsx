@@ -394,6 +394,7 @@ export default function EliteClassroomPreviewWorld({
 
       wallClock = createEliteClassroomWallClock({
         scene,
+        mode: palette.id,
         interiorRoots: [
           preview.root,
           preview.furniture?.root,

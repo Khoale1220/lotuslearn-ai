@@ -358,6 +358,51 @@ function createEliteClassroomVisualDetailsE5({
     ledLenses
   );
 
+  // HF05C: HD-only board and ceiling LED finishing details.
+  // No changes to canonical surfaces, light output or controls.
+  if (palette.id === "hd") {
+    const boardZ = -room.depth / 2 + 0.148;
+
+    const boardTrim = [
+      [-1.583, 1.93, boardZ, 0.008, 1.08, 0.006],
+      [1.583, 1.93, boardZ, 0.008, 1.08, 0.006],
+      [0, 2.475, boardZ, 3.16, 0.008, 0.006],
+      [0, 1.385, boardZ, 3.16, 0.008, 0.006]
+    ];
+
+    const ledBezel = [];
+
+    for (const x of [-1.25, 1.25]) {
+      for (const z of [-2.5, 0, 2.5]) {
+        for (const side of [-1, 1]) {
+          ledBezel.push([
+            x + side * 0.338,
+            room.height - 0.071,
+            z,
+            0.008, 0.004, 0.91
+          ]);
+          ledBezel.push([
+            x,
+            room.height - 0.071,
+            z + side * 0.470,
+            0.65, 0.004, 0.008
+          ]);
+        }
+      }
+    }
+
+    for (const [name, material, parts] of [
+      ["elite-hd-board-inset-trim", materials.frame, boardTrim],
+      ["elite-hd-led-bezel-seams", materials.lightFrame, ledBezel]
+    ]) {
+      const detail = repeatedBoxes(name, material, parts);
+      detail.castShadow = false;
+      detail.receiveShadow = false;
+      detail.userData.visualOnly = true;
+      detail.raycast = function noFixtureDetailRaycast() {};
+    }
+  }
+
   box(
     "elite-wall-airconditioner",
     [0.27, 0.41, 1.08],
