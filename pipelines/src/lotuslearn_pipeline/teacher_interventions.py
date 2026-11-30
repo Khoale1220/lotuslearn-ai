@@ -141,6 +141,24 @@ def canonicalize_teacher_intervention(
             "analysisKey",
         )
 
+    provenance = _canonical_provenance(intervention["provenance"])
+
+    # Match the HTTP validator's classroom-world identity contract.
+    # Preserve provenance itself; derive only the effective analysis key.
+    if (
+        provenance.get("source") == "classroom-world"
+        and "analysisKey" in provenance
+    ):
+        provenance_key = _require_non_empty_string(
+            provenance["analysisKey"],
+            "provenance.analysisKey",
+        )
+
+        if analysis_key is not None and analysis_key != provenance_key:
+            raise ValueError("analysisKey must match provenance.analysisKey")
+
+        analysis_key = provenance_key
+
     return {
         "interventionKey": _canonical_uuid(intervention["interventionKey"]),
         "studentKey": _require_non_empty_string(
@@ -153,7 +171,7 @@ def canonicalize_teacher_intervention(
         ),
         "analysisKey": analysis_key,
         "createdAt": _canonical_created_at(intervention["createdAt"]),
-        "provenance": _canonical_provenance(intervention["provenance"]),
+        "provenance": provenance,
     }
 
 
@@ -166,6 +184,20 @@ def _row_to_intervention(row: tuple[Any, ...]) -> dict[str, Any]:
         created_at,
         provenance,
     ) = row
+
+    # Read-only compatibility for historical classroom-world rows.
+    # Only infer an identity when the durable column is NULL and
+    # the stored provenance contains a valid non-empty identity.
+    # Never replace a non-NULL column or rewrite stored provenance.
+    if (
+        analysis_key is None
+        and isinstance(provenance, Mapping)
+        and provenance.get("source") == "classroom-world"
+    ):
+        legacy_key = provenance.get("analysisKey")
+
+        if isinstance(legacy_key, str) and legacy_key.strip():
+            analysis_key = legacy_key.strip()
 
     return {
         "interventionKey": str(intervention_key),

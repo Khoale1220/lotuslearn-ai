@@ -111,7 +111,7 @@ test(
 
         assert.match(
           source,
-          /intervention-\$\{globalThis\.crypto\.randomUUID\(\)\}/
+          /return\s+globalThis\.crypto\.randomUUID\(\);/
         );
       }
     );
@@ -130,16 +130,42 @@ test(
     );
 
     await t.test(
-      "wires callback to ClassroomWorld exactly once",
+      "wires callback to Elite Classroom World exactly once",
       () => {
-        const matches =
+        assert.doesNotMatch(appSource, /<ClassroomWorld\b/u);
+        const eliteElements =
           appSource.match(
-            /onTeacherIntervention=\{handleTeacherIntervention\}/g
+            /<EliteClassroomPreviewWorld\b[^<>]*?\/>/gu
+          ) ?? [];
+
+        assert.equal(
+          eliteElements.length,
+          1,
+          "App must define exactly one Elite Classroom World element"
+        );
+
+        const eliteElement = eliteElements[0];
+
+        const callbackProps =
+          eliteElement.match(
+            /\bonTeacherIntervention\s*=/gu
+          ) ?? [];
+
+        assert.equal(
+          callbackProps.length,
+          1,
+          "Elite runtime must receive exactly one callback prop"
+        );
+
+        const matches =
+          eliteElement.match(
+            /onTeacherIntervention=\{handleTeacherIntervention\}/gu
           ) ?? [];
 
         assert.equal(
           matches.length,
-          1
+          1,
+          "Elite runtime must use the canonical App handler"
         );
       }
     );

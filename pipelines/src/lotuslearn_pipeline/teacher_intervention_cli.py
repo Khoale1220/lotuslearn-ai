@@ -126,6 +126,15 @@ def main() -> int:
                 )
                 intervention, created = _normalize_repository_result(raw_result)
                 try:
+                    # Canonicalization can derive a command identity from
+                    # provenance, but an ACK must explicitly attest a
+                    # non-NULL effective analysis identity.
+                    if (
+                        expected["analysisKey"] is not None
+                        and intervention.get("analysisKey") is None
+                    ):
+                        raise ValueError("repository acknowledgement missing analysisKey")
+
                     canonical_ack = canonicalize_teacher_intervention(intervention)
                 except (TypeError, ValueError) as exc:
                     raise RuntimeError("repository returned invalid acknowledgement") from exc

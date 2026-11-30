@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 from uuid import uuid4
 
 import psycopg
+from psycopg.types.json import Jsonb
 import pytest
 
 import lotuslearn_pipeline.teacher_interventions as repository_module
@@ -306,3 +307,244 @@ def test_persistence_surface_contains_no_raw_student_fields() -> None:
         "email",
     ):
         assert forbidden not in combined
+
+
+# R6.1: historical representation compatibility.
+# All test transactions are rolled back.
+
+def _r61_raw_row(cursor, key):
+    cursor.execute(
+        """
+        SELECT intervention_key, student_key, action_type,
+               analysis_key, created_at, provenance, persisted_at
+        FROM teacher_interventions
+        WHERE intervention_key = %s
+        """,
+        (key,),
+    )
+    return cursor.fetchone()
+
+
+def _r61_seed(cursor, command):
+    cursor.execute(
+        """
+        INSERT INTO teacher_interventions (
+            intervention_key, student_key, action_type,
+            analysis_key, created_at, provenance
+        )
+        VALUES (%s, %s, %s, %s, %s, %s)
+        """,
+        (
+            command["interventionKey"],
+            command["studentKey"],
+            command["actionType"],
+            command.get("analysisKey"),
+            command["createdAt"],
+            Jsonb(command["provenance"]),
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "stored_analysis",
+    ["analysis-r61", "  analysis-r61  "],
+)
+def test_r61_legacy_exact_replay_preserves_durable_row(
+    database_url, stored_analysis
+):
+    command = _command(analysis_key=None)
+    command["createdAt"] = "2026-11-30T14:00:00.123456Z"
+    command["provenance"] = {
+        "source": "classroom-world",
+        "analysisKey": stored_analysis,
+    }
+
+    connection = psycopg.connect(database_url)
+
+    try:
+        with connection.cursor() as cursor:
+            _r61_seed(cursor, command)
+
+            key = command["interventionKey"]
+            original = _r61_raw_row(cursor, key)
+
+            assert original[3] is None
+
+            replay = dict(command)
+            replay.pop("analysisKey")
+
+            result, created = persist_teacher_intervention(
+                cursor, replay
+            )
+
+            assert created is False
+            assert result["analysisKey"] == "analysis-r61"
+            assert result["provenance"] == command["provenance"]
+            assert result["createdAt"].microsecond == 123456
+
+            assert (
+                load_teacher_intervention(cursor, key)
+                == result
+            )
+
+            assert _r61_raw_row(cursor, key) == original
+
+            equivalent = {
+                **replay,
+                "createdAt": "2026-11-30T21:00:00.123456+07:00",
+            }
+
+            assert (
+                persist_teacher_intervention(cursor, equivalent)
+                == (result, False)
+            )
+
+            conflicting_commands = (
+                {**replay, "studentKey": "different-student"},
+                {**replay, "actionType": "different-action"},
+                {
+                    **replay,
+                    "createdAt": "2026-11-30T14:00:00.123457Z",
+                },
+                {
+                    **replay,
+                    "provenance": {
+                        "source": "classroom-world",
+                        "analysisKey": "different-analysis",
+                    },
+                },
+                {
+                    **replay,
+                    "provenance": {
+                        **replay["provenance"],
+                        "different": True,
+                    },
+                },
+            )
+
+            for conflict in conflicting_commands:
+                with pytest.raises(
+                    ValueError,
+                    match="different canonical payload",
+                ):
+                    persist_teacher_intervention(cursor, conflict)
+
+                assert _r61_raw_row(cursor, key) == original
+
+            assert _r61_raw_row(cursor, key) == original
+
+    finally:
+        connection.rollback()
+        connection.close()
+
+
+def test_r61_direct_repository_cannot_create_new_legacy_row(
+    database_url,
+):
+    command = _command(analysis_key=None)
+    command.pop("analysisKey")
+    command["provenance"] = {
+        "source": "classroom-world",
+        "analysisKey": " analysis-r61-new ",
+    }
+
+    connection = psycopg.connect(database_url)
+
+    try:
+        with connection.cursor() as cursor:
+            first, created = persist_teacher_intervention(
+                cursor, command
+            )
+
+            assert created is True
+            assert first["analysisKey"] == "analysis-r61-new"
+
+            original = _r61_raw_row(
+                cursor, command["interventionKey"]
+            )
+
+            assert original[3] == "analysis-r61-new"
+            assert original[5] == command["provenance"]
+
+            second, replay_created = persist_teacher_intervention(
+                cursor, command
+            )
+
+            assert replay_created is False
+            assert first == second
+
+            assert _r61_raw_row(
+                cursor, command["interventionKey"]
+            ) == original
+
+    finally:
+        connection.rollback()
+        connection.close()
+
+
+@pytest.mark.parametrize(
+    "stored_column,stored_provenance,request_provenance",
+    [
+        (
+            "different-column",
+            {"source": "classroom-world", "analysisKey": "analysis-r61"},
+            {"source": "classroom-world", "analysisKey": "analysis-r61"},
+        ),
+        (
+            None,
+            {"source": "other-source", "analysisKey": "analysis-r61"},
+            {"source": "other-source", "analysisKey": "analysis-r61"},
+        ),
+        (
+            None,
+            {"source": "classroom-world", "analysisKey": None},
+            {"source": "classroom-world", "analysisKey": "analysis-r61"},
+        ),
+        (
+            None,
+            {"source": "classroom-world", "analysisKey": 123},
+            {"source": "classroom-world", "analysisKey": "analysis-r61"},
+        ),
+        (
+            None,
+            {"source": "classroom-world", "analysisKey": "  "},
+            {"source": "classroom-world", "analysisKey": "analysis-r61"},
+        ),
+    ],
+)
+def test_r61_invalid_or_contradictory_legacy_rows_fail_closed(
+    database_url,
+    stored_column,
+    stored_provenance,
+    request_provenance,
+):
+    command = _command(analysis_key=stored_column)
+    command["provenance"] = stored_provenance
+
+    connection = psycopg.connect(database_url)
+
+    try:
+        with connection.cursor() as cursor:
+            _r61_seed(cursor, command)
+
+            key = command["interventionKey"]
+            original = _r61_raw_row(cursor, key)
+
+            request = {
+                **command,
+                "analysisKey": "analysis-r61",
+                "provenance": request_provenance,
+            }
+
+            with pytest.raises(
+                ValueError,
+                match="different canonical payload",
+            ):
+                persist_teacher_intervention(cursor, request)
+
+            assert _r61_raw_row(cursor, key) == original
+
+    finally:
+        connection.rollback()
+        connection.close()
+

@@ -55,6 +55,7 @@ test(
 
           async json() {
             return {
+              ok: true,
               created: true,
               intervention: command,
             };

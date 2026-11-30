@@ -159,15 +159,71 @@ function canonicalizeCreatedAt(value) {
     );
   }
 
-  const milliseconds = Date.parse(normalized);
 
-  if (!Number.isFinite(milliseconds)) {
+  // Preserve PostgreSQL/Python microsecond precision.
+  // Use Date only for whole-second UTC conversion.
+  // Never pass the fractional part through Date.parse.
+
+  const invalid = () => {
     throw new TeacherInterventionValidationError(
-      "createdAt must be an ISO-8601 timestamp",
+      "createdAt must be a valid ISO-8601 timestamp with at most 6 fractional digits",
     );
+  };
+
+  const match =
+    /^(\d{4}-\d{2}-\d{2})[Tt ](\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?([Zz]|[+-]\d{2}:\d{2})$/u
+      .exec(normalized);
+
+  if (!match) invalid();
+
+  const local = match[1] + "T" + match[2];
+  const date = new Date(local + "Z");
+
+  // Reject Date normalization of invalid calendar values.
+
+  if (
+    !Number.isFinite(date.getTime()) ||
+    local.startsWith("0000-") ||
+    date.toISOString() !== local + ".000Z"
+  ) {
+    invalid();
   }
 
-  return new Date(milliseconds).toISOString();
+  const zone = match[4];
+
+  let offsetMinutes = 0;
+
+  if (zone.toUpperCase() !== "Z") {
+    const hours = Number(zone.slice(1, 3));
+    const minutes = Number(zone.slice(4, 6));
+
+    if (hours > 23 || minutes > 59) invalid();
+
+    offsetMinutes =
+      (zone[0] === "+" ? 1 : -1) *
+      (hours * 60 + minutes);
+  }
+
+  const utc = new Date(
+    date.getTime() - offsetMinutes * 60000
+  ).toISOString();
+
+  // Python datetime supports years 0001-9999.
+
+  if (!/^(?!0000)\d{4}-/u.test(utc)) invalid();
+
+  const fraction =
+    (match[3] ?? "").padEnd(6, "0");
+
+  // Preserve the existing three-digit representation
+  // whenever the instant is exactly millisecond-aligned.
+
+  const canonicalFraction = fraction.endsWith("000")
+    ? fraction.slice(0, 3)
+    : fraction;
+
+  return utc.slice(0, 19) +
+    "." + canonicalFraction + "Z";
 }
 
 function validateTeacherInterventionPayload(input) {
@@ -245,6 +301,29 @@ function validateTeacherInterventionPayload(input) {
   const provenance = canonicalizeProvenance(
     input.provenance,
   );
+
+  // Reconcile classroom-world analysis identity.
+  if (
+    provenance.source === "classroom-world" &&
+    Object.hasOwn(provenance, "analysisKey")
+  ) {
+    const provenanceAnalysisKey =
+      requireNonEmptyString(
+        provenance.analysisKey,
+        "provenance.analysisKey",
+      );
+
+    if (
+      analysisKey !== null &&
+      analysisKey !== provenanceAnalysisKey
+    ) {
+      throw new TeacherInterventionValidationError(
+        "analysisKey must match provenance.analysisKey",
+      );
+    }
+
+    analysisKey = provenanceAnalysisKey;
+  }
 
   return Object.freeze({
     interventionKey,

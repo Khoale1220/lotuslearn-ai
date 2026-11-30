@@ -5,8 +5,8 @@ import {
   createPendingTeacherInterventionStatus,
   createSuccessTeacherInterventionStatus,
 } from "./components/classroomWorld/teacherInterventionStatus.js";
-import { useMemo } from "react";
-import ClassroomWorld from "./components/classroomWorld/ClassroomWorld.jsx";
+import { useMemo, useRef } from "react";
+import { lazy, Suspense } from "react";
 import {
   createTeacherInterventionCommand,
   materializeTeacherIntervention
@@ -26,19 +26,41 @@ import { ResponsibleAIModal } from "./components/ResponsibleAIModal";
 import { HowItWorksModal } from "./components/HowItWorksModal";
 import { DEMO_CONTEXT, DEMO_SUBMISSIONS } from "./data/demoClassroom";
 import { getCanonicalTeacherDecision } from "./utils/verificationDisplay";
+const EliteClassroomPreviewWorld = lazy(() => import("./components/classroomWorld/EliteClassroomPreviewWorld.jsx"));
+
 function App() {
   const [teacherInterventionStatus, setTeacherInterventionStatus] = useState(
     () => createIdleTeacherInterventionStatus(),
   );
-  const [currentView, setCurrentView] = useState("overview");
+  const [currentView, setCurrentView] = useState(() => {
+    const elitePreviewRequested =
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search)
+        .get("cwElitePreview") === "1";
+
+    return elitePreviewRequested ? "classroom-world" : "overview";
+  });
   const [activeAnalysis, setActiveAnalysis] = useState(null);
   const [, setLastTeacherIntervention] = useState(null);
+  const teacherInterventionInFlightRef = useRef(null);
+  const teacherInterventionRetryRef = useRef(new Map());
 
   const handleTeacherIntervention = (input) => {
+    if (teacherInterventionInFlightRef.current !== null) {
+      throw new Error("An intervention is already being saved.");
+    }
+
     const command =
       createTeacherInterventionCommand(input);
 
+    const retryKey = JSON.stringify([
+      command.studentKey,
+      command.actionType,
+      command.analysisKey ?? null,
+    ]);
+
     const intervention =
+      teacherInterventionRetryRef.current.get(retryKey) ??
       materializeTeacherIntervention(
         command,
         {
@@ -52,13 +74,20 @@ function App() {
               );
             }
 
-            return `intervention-${globalThis.crypto.randomUUID()}`;
+            return globalThis.crypto.randomUUID();
           },
 
           nowIso: () =>
             new Date().toISOString()
         }
       );
+
+    teacherInterventionRetryRef.current.set(
+      retryKey,
+      intervention,
+    );
+
+    teacherInterventionInFlightRef.current = intervention;
 
     setLastTeacherIntervention(
       intervention
@@ -68,21 +97,43 @@ function App() {
       createPendingTeacherInterventionStatus(),
     );
 
-    void persistTeacherInterventionCommand(
-      intervention,
-    )
-      .then(() => {
-        setTeacherInterventionStatus(
-          createSuccessTeacherInterventionStatus(),
-        );
-      })
-      .catch((error) => {
-        setTeacherInterventionStatus(
-          createFailureTeacherInterventionStatus(
-            error,
-          ),
-        );
-      });
+    const settleFailure = (error) => {
+      if (teacherInterventionInFlightRef.current !== intervention) {
+        return;
+      }
+
+      teacherInterventionInFlightRef.current = null;
+
+      setTeacherInterventionStatus(
+        createFailureTeacherInterventionStatus(
+          error,
+        ),
+      );
+    };
+
+    try {
+      void persistTeacherInterventionCommand(
+        intervention,
+      )
+        .then(() => {
+          if (teacherInterventionInFlightRef.current !== intervention) {
+            return;
+          }
+
+          teacherInterventionInFlightRef.current = null;
+
+          teacherInterventionRetryRef.current.delete(retryKey);
+
+          setTeacherInterventionStatus(
+            createSuccessTeacherInterventionStatus(),
+          );
+        })
+        .catch((error) => {
+          settleFailure(error);
+        });
+    } catch (error) {
+      settleFailure(error);
+    }
 
     return intervention;
   };
@@ -499,8 +550,13 @@ function App() {
     onUpdateMisconceptionStatus={handleUpdateMisconceptionStatus}
     onUpdateInterventionStatus={handleUpdateInterventionStatus}
   />}
-        {currentView === "classroom-world" && <ClassroomWorld onTeacherIntervention={handleTeacherIntervention}
-          teacherInterventionStatus={teacherInterventionStatus} intelligenceStore={classroomIntelligenceStore} />}
+        <Suspense fallback={<div role="status">Loading Classroom World...</div>}>
+          {currentView === "classroom-world" && (
+              <Suspense fallback={<div>Loading Elite Classroom preview...</div>}>
+                    <EliteClassroomPreviewWorld intelligenceStore={classroomIntelligenceStore} onTeacherIntervention={handleTeacherIntervention} teacherInterventionStatus={teacherInterventionStatus} />
+                  </Suspense>
+            )}
+        </Suspense>
         </main>
 
         {
