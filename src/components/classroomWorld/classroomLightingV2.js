@@ -18,12 +18,17 @@ const CLASSROOM_LIGHTING_CONFIG =
 function createClassroomLightingV2({
   renderer,
   scene,
-  presentationMode = "retro"
+  presentationMode = "retro",
+  shadowDetail = "baseline"
 }) {
   if (presentationMode !== "retro" && presentationMode !== "hd") {
     throw new RangeError("Invalid lighting presentation mode");
   }
   const hdMode = presentationMode === "hd";
+
+  if (shadowDetail !== "baseline" && shadowDetail !== "refined") {
+    throw new RangeError("Invalid classroom shadow detail profile");
+  }
   if (
     !renderer ||
     !renderer.shadowMap
@@ -113,12 +118,24 @@ function createClassroomLightingV2({
   sunlight.castShadow =
     true;
 
-  sunlight.shadow.mapSize.set(
-    CLASSROOM_LIGHTING_CONFIG
-      .shadowMapSize,
+  // CW-HF03B: optional HD-only shadow precision.
+  // The default preserves the accepted appearance and cost.
+  const maxShadowTextureSize =
+    renderer.capabilities?.maxTextureSize ??
+    CLASSROOM_LIGHTING_CONFIG.shadowMapSize;
 
-    CLASSROOM_LIGHTING_CONFIG
-      .shadowMapSize
+  const refinedHDShadow =
+    hdMode &&
+    shadowDetail === "refined" &&
+    maxShadowTextureSize >= 2048;
+
+  const shadowResolution = refinedHDShadow
+    ? 2048
+    : CLASSROOM_LIGHTING_CONFIG.shadowMapSize;
+
+  sunlight.shadow.mapSize.set(
+    shadowResolution,
+    shadowResolution
   );
 
   const extent =
