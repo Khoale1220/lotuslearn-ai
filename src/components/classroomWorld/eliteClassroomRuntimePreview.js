@@ -426,6 +426,36 @@ function createEliteStudentAvatarGeometry(mode = "hd") {
       }
     }
 
+    // CW-HF02A: facial micro-details inside the accepted
+    // seated-avatar silhouette. No new scene meshes.
+    // Synthetic appearance is independent of student data.
+    const faceHair = mode === "retro" ? 0x3e3330 : 0x49392f;
+    const faceShade = 0xb98a69;
+
+    for (const side of [-1, 1]) {
+      // Upper eyelid and subtle cheek definition.
+      part(0.023, 0.004, 0.003,
+        side * 0.046, 1.010, -0.116, faceShade);
+      part(0.017, 0.005, 0.003,
+        side * 0.070, 0.967, -0.112, faceShade);
+
+      // Small hair strands beneath the original fringe.
+      part(0.015, 0.015, 0.005,
+        side * 0.068, 1.064, -0.108, faceHair);
+
+      if (mode === "hd") {
+        part(0.025, 0.006, 0.003,
+          side * 0.046, 1.027, -0.115, faceHair);
+      }
+    }
+
+    if (mode === "hd") {
+      // Match the neutral expression already used by retro.
+      part(0.020, 0.024, 0.008,
+        0, 0.977, -0.115, faceShade);
+      part(0.030, 0.006, 0.005,
+        0, 0.950, -0.114, 0x95644e);
+    }
     const merged = mergeGeometries(parts);
 
     if (!merged) throw new Error("Avatar geometry merge failed");
