@@ -266,6 +266,7 @@ Live cloud authentication, provider behavior and actual cloud deployment
 require separate acceptance.
 
 ## Documentation
+- [Synthetic-data engineering demonstration](docs/DEMO.md)
 
 - [Architecture and data flow](docs/ARCHITECTURE.md)
 - [Engineering case study](docs/ENGINEERING_CASE_STUDY.md)

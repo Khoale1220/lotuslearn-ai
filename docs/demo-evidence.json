@@ -1,0 +1,31 @@
+{
+    "schema_version":  "1.0",
+    "milestone":  "G12.4",
+    "scope":  "controlled-local-synthetic-data-demonstration",
+    "tested_commit":  "ba2997c1bc4ba4381ea5da9d388ad24808390466",
+    "main_baseline":  "e448e2c895239fa12998454ed03366e7aad8b341",
+    "status":  "PASS_SCOPED_RUNTIME",
+    "postgres_version":  18,
+    "migrations_verified":  17,
+    "persisted_synthetic_events":  9,
+    "duplicate_attempts":  1,
+    "conflicting_attempts":  1,
+    "dbt_models":  20,
+    "dbt_model_groups":  {
+                             "staging":  10,
+                             "intermediate":  4,
+                             "marts":  6
+                         },
+    "dbt_build":  "PASS",
+    "analytical_parity":  "PASS",
+    "metadata_governance":  "PASS_NO_DRIFT",
+    "metadata_assets":  232,
+    "lineage_edges":  194,
+    "metrics":  "PASS_SCOPED_ONE_SHOT_METRICS",
+    "docker_cleanup":  "PASS",
+    "fixture_git_blob_sha256":  "380bc5ae0c1a1df1128d1108488dec20760fd1e1bd903740597b35a35972e3fc",
+    "local_report_sha256":  "0f5311935ea7c9649976bd88ca566a3f5a6afe6eaed4014338bf03ff9e1ea381",
+    "live_cloud_provider":  "NOT_RUN",
+    "production_paging":  "NOT_RUN",
+    "full_regression_rerun":  "NO"
+}

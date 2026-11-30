@@ -7,13 +7,14 @@
 - PR #58: full Node CI test discovery and PostgreSQL isolation.
 - Verified main baseline: `e448e2c895239fa12998454ed03366e7aad8b341`.
 - Full Node CI regression: 1,322/1,322 across 150 files.
-- Current portfolio work: consolidate architecture documentation,
-  demonstrate the system with synthetic data and publish reproducible
-  evidence.
+- G12.2-G12.3 architecture documentation and case study: accepted.
+- G12.4 synthetic-data runtime demonstration: local scoped PASS.
+- Current portfolio work: publish demo reproduction documentation,
+  complete career presentation and submit the final portfolio PR.
 
 ### Remaining work
 
-- Execute and record the consolidated synthetic-data demonstration.
+- Validate and publish the consolidated demonstration documentation.
 - Complete the portfolio presentation and final documentation review.
 - Submit the documentation release through the existing CI gates.
 - Separately evaluate live cloud providers and deployment readiness.

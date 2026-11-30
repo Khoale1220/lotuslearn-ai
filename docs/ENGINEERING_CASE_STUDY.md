@@ -159,6 +159,11 @@ represented as public repository artifacts.
 Start with the [README](../README.md) and the
 [architecture guide](ARCHITECTURE.md).
 
-A consolidated synthetic-data demonstration is the next acceptance
-milestone. Its results must be recorded after execution, not assumed
-from implementation or historical CI alone.
+The G12.4 scoped synthetic-data runtime demonstration passed against
+the documented Git baseline. It exercised PostgreSQL migrations,
+ingestion, dbt transformation and parity, metadata governance and
+Prometheus-compatible metrics.
+
+See the [reproducible demonstration](DEMO.md) and its curated
+evidence summary. This is local QA evidence, not proof of a cloud
+deployment, production load or real-user outcomes.
