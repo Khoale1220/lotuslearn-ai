@@ -1,9 +1,9 @@
 """Regression tests: semantic acknowledgement before PostgreSQL commit."""
 
+import importlib
 import os
 import sys
 import unittest
-
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -17,7 +17,7 @@ for parent in Path(__file__).resolve().parents:
 else:
     raise RuntimeError("PIPELINE_SOURCE_NOT_FOUND")
 
-from lotuslearn_pipeline import teacher_intervention_cli as cli
+cli = importlib.import_module("lotuslearn_pipeline.teacher_intervention_cli")
 
 RECORD = {
     "interventionKey": "bfa426ba-74df-438b-8df4-0cf4f3a3bf77",

@@ -7,8 +7,8 @@ from urllib.parse import urlparse
 from uuid import uuid4
 
 import psycopg
-from psycopg.types.json import Jsonb
 import pytest
+from psycopg.types.json import Jsonb
 
 import lotuslearn_pipeline.teacher_interventions as repository_module
 from lotuslearn_pipeline.teacher_interventions import (

@@ -1,9 +1,9 @@
 """Contract tests for teacher intervention acknowledgements."""
 
+import importlib
 import os
 import sys
 import unittest
-
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,7 +18,7 @@ for parent in current_file.parents:
 else:
     raise RuntimeError("PIPELINE_SOURCE_NOT_FOUND")
 
-from lotuslearn_pipeline import teacher_intervention_cli as cli
+cli = importlib.import_module("lotuslearn_pipeline.teacher_intervention_cli")
 
 
 RECORD = {
