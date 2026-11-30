@@ -2,23 +2,35 @@
 
 ## 1. Overview & Architecture Boundary
 
-LotusLearn AI is engineered to run as a compiled, single-process containerized service (Node.js 22 LTS) on container platforms such as **Google Cloud Run**.
+The Node.js 22+ HTTP application serves the frontend bundle and
+coordinates application services. Python subprocesses implement
+observer, diagnosis and durable teacher-intervention boundaries.
 
-```text
-[ Browser / Public Client ]
-             │ HTTPS (TLS Termination)
-             ▼
-[ Google Cloud Load Balancer / Cloud Armor ]
-             │ (Optional: Edge rate limiting & DDoS protection)
-             ▼
-[ Cloud Run Service (Express + Vite Static Delivery) ]
-             │
-             ├──► [ Google Cloud Sensitive Data Protection ] (ADC: roles/dlp.user)
-             │      └── Pre-AI text & image PII redaction
-             │
-             └──► [ Google Gemini API ] (Server-side GEMINI_API_KEY)
-                    └── Structured pedagogical reasoning (Flash 3.8 / 3.6 / 3.5-Lite)
+A deployment image must include the required Python runtime,
+installed pipeline dependencies and a verified way to resolve the
+Python executable and package resources. A compiled Node bundle
+alone is not a complete multi-runtime deployment.
+
+```mermaid
+flowchart TD
+    B["Browser"] --> N["Node API and static frontend"]
+    N --> P["Python runtime / pipeline package"]
+    N --> SDP["Google Cloud SDP"]
+    N --> AI["Google Gemini API"]
+    P --> AI
+    P --> DB[("PostgreSQL")]
+    DB --> DBT["Separate analytics execution"]
+    DB --> MON["Optional monitoring stack"]
 ```
+
+This is a target deployment topology. The release has passed a
+controlled local production-bundle smoke test, not an actual Cloud Run
+deployment or live cloud-provider acceptance.
+
+SQLite analytics, dbt jobs, the Go query component and monitoring do not
+need to be packaged as one process inside the Node HTTP server.
+
+See [architecture and data flow](ARCHITECTURE.md).
 
 ---
 
@@ -32,6 +44,19 @@ LotusLearn AI is engineered to run as a compiled, single-process containerized s
 - **Startup Command**: `node dist/server.js` (invoked via `npm start`).
 - **Port Contract**: Respects `process.env.PORT` (defaults to `3000`). Cloud Run injects `PORT=8080` automatically.
 - **Reverse Proxy Trust**: The Express server specifies `app.set('trust proxy', 1)` to correctly resolve `req.ip` behind Cloud Run's reverse proxy without trusting spoofed client headers.
+
+### Multi-runtime deployment prerequisites
+
+- Install and verify the Python pipeline package in the target image.
+- Set `LOTUSLEARN_PYTHON_BIN` and
+  `LOTUSLEARN_PYTHON_EXECUTABLE` to the approved Python runtime.
+- Verify the PostgreSQL connection and migration state.
+- Configure credentials through a secure deployment mechanism.
+- Verify actual live provider authentication and request handling.
+- Run isolated deployment smoke tests before enabling real users.
+
+The following resource settings are planning recommendations, not
+measured capacity guarantees.
 
 ### Recommended Resource Allocation
 | Parameter | Development / Portfolio Setting | Classroom Production Setting | Rationale |
@@ -48,7 +73,7 @@ LotusLearn AI is engineered to run as a compiled, single-process containerized s
 ## 3. Rate Limiting Architecture & Scaling Boundaries
 
 ### In-Process Fixed-Window Limiter
-LotusLearn includes a built-in, zero-dependency in-memory rate limiter (`server/middleware/rateLimiter.ts`):
+LotusLearn includes a built-in, zero-dependency in-memory rate limiter (`server/middleware/rateLimiter.js`):
 - **Algorithm**: Fixed-window counter.
 - **Default Limit**: 20 requests per minute per IP on expensive inference routes (`/api/analyze`, `/api/analyze-stream`, `/api/verify`, `/api/intervention/adjust`).
 - **Memory Lifecycle**: Expired entries are swept periodically every 60 seconds (with `unref()` timers) and capped at 10,000 entries with LRU-style eviction to prevent memory leaks.

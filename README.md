@@ -1,82 +1,156 @@
-# LotusLearn
+# LotusLearn AI
 
-An evidence-grounded educational assessment platform that processes student work into diagnostic misconception patterns and actionable next-lesson interventions.
+An evidence-grounded educational intelligence and data engineering
+platform that transforms student work into structured diagnostic
+evidence and teacher-reviewed instructional interventions.
 
-## What it does
+LotusLearn combines privacy-aware ingestion, deterministic validation,
+durable persistence, governed analytics and operational reliability.
+The interactive Classroom World provides a teacher-facing product
+experience built on these contracts.
 
-LotusLearn ingests student responses (typed text or photographed handwritten worksheets), sanitizes sensitive personal information, extracts grounded evidence, groups recurring student errors into misconception clusters, and drafts differentiated lesson recommendations for educator review.
+**For engineering reviewers:** Start with the
+[portfolio brief](docs/PORTFOLIO.md), the
+[reproducible demonstration](docs/DEMO.md) and the
+[engineering case study](docs/ENGINEERING_CASE_STUDY.md).
 
-The teacher retains complete authority: all findings and suggestions start in a pending state and must be accepted, edited, or dismissed by the educator.
+## Engineering highlights
+
+- Canonical analytical events with deterministic SHA-256 identities.
+- Python ingestion, schema validation and privacy-oriented persistence.
+- PostgreSQL 18 transactions, checksummed migrations, replay and recovery.
+- SQLite support for hermetic analytical execution.
+- dbt staging, intermediate and mart layers.
+- Dataset reconciliation, data-quality evaluation and execution lineage.
+- Metadata snapshots, drift classification and governance policy gates.
+- Go governance query contracts and PostgreSQL repository implementation.
+- Execution-health metrics, Prometheus and Alertmanager integration.
+- JavaScript-only frontend and Node runtime; no tracked TypeScript files.
 
 ## Architecture
 
-```text
-Student Submissions (Text / Images)
-               │
-               ▼
-┌───────────────────────────────┐
-│     1. Privacy Gateway        │  De-identification & Identity Normalization
-└──────────────┬────────────────┘
-               │  Sanitized Submissions
-               ▼
-┌───────────────────────────────┐
-│     2. Gemini Observer        │  Multimodal Evidence Extraction & OCR
-└──────────────┬────────────────┘
-               │  Observations & Evidence
-               ▼
-┌───────────────────────────────┐
-│     3. Gemini Diagnosis       │  Misconception Cluster Synthesis
-└──────────────┬────────────────┘
-               │  Diagnostic Claims
-               ▼
-┌───────────────────────────────┐
-│  4. Deterministic Validator   │  Roster Math, Coverage & Quote Auditing
-└──────────────┬────────────────┘
-               │  Audited Clusters
-               ▼
-┌───────────────────────────────┐
-│  5. Teaching Strategist       │  Differentiated Groupings & Lesson Sequence
-└──────────────┬────────────────┘
-               │  Instructional Plan
-               ▼
-┌───────────────────────────────┐
-│  6. Semantic Verifier         │  Adversarial Grounding Audit
-└──────────────┬────────────────┘
-               │
-               ▼
-┌───────────────────────────────┐
-│     7. Teacher Review         │  Educator Decisions (Accept / Edit / Dismiss)
-└──────────────┬────────────────┘
-               │
-               ▼
-┌───────────────────────────────┐
-│ 8. Analytical Producer (DE-01)│  Draft 2020-12 Events -> Python Dual-Backend Pipeline (SQLite / PostgreSQL)
-└───────────────────────────────┘
+```mermaid
+flowchart TD
+    UI["React teacher interface / Classroom World"]
+    API["Node.js API and orchestration"]
+    PRIV["Privacy gateway"]
+    PY["Python observer and diagnosis"]
+    STR["Node strategy, verifier and validation"]
+    EVENT["Python analytical event producer"]
+    ING["Schema and privacy validation / ingestion"]
+    DB[("PostgreSQL 18")]
+    SQL[("SQLite analytical backend")]
+    DBT["dbt analytical models"]
+    GOV["Metadata governance / Go query repository"]
+    OBS["Execution exporter / Prometheus / Alertmanager"]
+    INT["Teacher intervention command"]
+
+    UI --> API
+    API --> PRIV
+    PRIV --> PY
+    PY --> STR
+    STR --> UI
+    STR -. analytical export .-> EVENT
+    EVENT --> ING
+    ING --> DB
+    ING --> SQL
+    UI --> INT
+    INT --> API
+    API -->|Python persistence bridge| DB
+    DB --> DBT
+    DB --> GOV
+    DBT -->|Metadata manifest| GOV
+    DB --> OBS
 ```
 
-## Stack
+This is a logical component map, not a claim that every component runs
+inside one HTTP request or one deployed service.
 
-- Frontend: React 19, JavaScript/JSX, Tailwind CSS, Lucide Icons, Vite
-- Backend: Node.js, Express, JavaScript
-- AI & Reasoning: Google Gen AI SDK (`@google/genai`), Gemini 3.8 Flash, Gemini 3.6 Flash, Gemini 3.5 Flash-Lite
-- Privacy & Sanitization: Google Cloud Sensitive Data Protection (REST v2) with deterministic local provider
-- Validation: Zod and JSON Schema Draft 2020-12
-- Data Engineering (DE-01–DE-04): Python 3.10+, SQLite 3 for hermetic/local execution, PostgreSQL 18 durable backend via psycopg, versioned PostgreSQL migrations, dbt analytics transformations, pandas / NumPy / scikit-learn data-quality and anomaly-analysis tooling, pytest, ruff, jsonschema
+See the [architecture guide](docs/ARCHITECTURE.md) for runtime ownership,
+data contracts and deployment boundaries.
 
-## Data Engineering Foundation (DE-01, DE-01.1, DE-02A, DE-02B, DE-03, and DE-04)
+## Technology stack
 
-- **DE-04 (Data Quality & Reconciliation):** Extends the Python analytical pipeline with data-quality evaluation, reconciliation, anomaly-analysis support, evaluation history, and execution correlation, with SQLite retained for hermetic/local runs and versioned PostgreSQL persistence for durable execution. Governed analytics transformations remain backed by dbt.
+| Layer | Technology |
+| --- | --- |
+| Product interface | React, JavaScript/JSX, Three.js, Vite, Tailwind CSS |
+| API and orchestration | Node.js 22+, Express, Zod |
+| Data and AI runtime | Python, JSON Schema, psycopg, Google Gen AI |
+| Operational persistence | PostgreSQL 18; SQLite for local analytics |
+| Analytical transformation | dbt |
+| Data-quality analysis | pandas, NumPy, scikit-learn |
+| Governance queries | Go, pgx |
+| Operational tooling | Docker, Prometheus, Alertmanager |
+| Verification | Node test runner, pytest, Ruff, oxlint, GitHub Actions |
 
-The data engineering milestones establish a verifiable analytical event contract, transactional idempotency, dual-backend persistence, and a governed dbt transformation layer for the LotusLearn analytical pipeline:
+## Verified release baseline
 
-1. Canonical Analytical Contract (`contracts/analytical_event.schema.json`): Authored in JSON Schema Draft 2020-12. Specifies strictly typed event envelopes for `ANALYSIS_INGESTED`, `FINDING_IDENTIFIED`, `GROUP_FORMED`, `VERIFICATION_AUDITED`, and `DECISION_RECORDED`. Zero student text, raw names, emails, phone numbers, or credentials can enter the schema.
-2. **Python Analytical Producer** (`pipelines/src/lotuslearn_pipeline/analytical_event_producer.py`): Canonical owner of deterministic, idempotent analytical-event production, preserving SHA-256 event-ID and authentic domain-timestamp contracts. The legacy producer was retired after parity certification and zero-runtime-consumer cutover.
-3. Python Ingestion Gate (`pipelines/src/lotuslearn_pipeline/ingestion.py`): Validates incoming event payloads against Draft 2020-12 schemas using `importlib.resources` and enforces fail-closed zero-PII checks. Categorizes records into accepted, duplicate, conflict, and rejected with safe diagnostic error codes that never echo sensitive payload text.
-4. Relational Storage and Authoritative Metrics:
-   - SQLite Backend (`pipelines/src/lotuslearn_pipeline/storage.py`): Enforces `PRAGMA foreign_keys = ON;` on every database connection. Serves fast local development and hermetic CI unit tests.
-   - PostgreSQL 18 Backend (`pipelines/src/lotuslearn_pipeline/postgres.py`): Durable production target implemented via Psycopg 3. Uses native `TIMESTAMPTZ`, `JSONB`, native booleans, strict foreign keys, and versioned migrations (`schema_migrations`). Selected for modern JSONB indexing, robust transactionality, and native temporal types. Oracle remains a candidate for future enterprise evaluation.
-   - Single Metric Authority (`pipelines/src/lotuslearn_pipeline/sql/metrics.sql`): Business logic exists exclusively in authoritative SQL files executed identically across engines.
-5. Standard Wheel Packaging (`pipelines/pyproject.toml`): Distributes the pipeline as a standalone wheel package containing all JSON schemas, SQL transformations, and versioned PostgreSQL migrations.
+The November 2026 release was integrated through
+[PR #57](https://github.com/Khoale1220/lotuslearn-ai/pull/57)
+and CI coverage was strengthened through
+[PR #58](https://github.com/Khoale1220/lotuslearn-ai/pull/58).
+
+| Evidence | Accepted result |
+| --- | --- |
+| Full Node regression on GitHub CI | 1,322/1,322 across 150 test files |
+| Historical full local Python regression | 681/681 |
+| PostgreSQL migration smoke | 17/17 |
+| Pull-request CI | Five principal gates passed |
+| Main-branch CI | Four principal push-event gates passed |
+| Teacher intervention persistence | Create, exact replay, conflict and invalid-input checks passed |
+| Classroom World manual acceptance | 12/12 user-confirmed checks |
+| Controlled idle performance | Eight accepted measurement windows, approximately 60 FPS |
+
+These are release-specific observations, not continuous production
+SLOs or a claim of complete code coverage.
+
+See the [engineering case study](docs/ENGINEERING_CASE_STUDY.md) for
+evidence scope, design trade-offs and residual limitations.
+
+## Local development
+
+Use a fresh checkout, Node.js 22+, Git and an isolated Python 3.11
+virtual environment. Docker is required for the full PostgreSQL
+regression procedure.
+
+From the repository root, in Bash:
+
+```bash
+npm ci
+python -m pip install -e "./pipelines[dev]"
+export LOTUSLEARN_PYTHON_BIN="$(command -v python)"
+export LOTUSLEARN_PYTHON_EXECUTABLE="$LOTUSLEARN_PYTHON_BIN"
+cp .env.example .env
+npm run dev
+```
+
+Review `.env.example` before configuring the application. Keep credentials
+outside Git. The deterministic privacy provider is intended for local
+development and testing; it does not establish a live cloud inference
+configuration. Use synthetic classroom data in demonstrations.
+
+For persistent teacher-intervention operations, configure a dedicated
+PostgreSQL database and initialize it through the canonical Python
+migration implementation. Do not substitute SQLite for this operation.
+
+Run the development server only in an appropriate trusted environment.
+
+## Quality gates and verification
+
+```bash
+npm run verify:zero-typescript
+npm run lint
+npm run lint:python
+npm run build
+npm test -- --list
+```
+
+The last command inventories Node test files without contacting a database.
+
+Run full Node and Python regression only in the disposable PostgreSQL
+session described below. Use a separate isolated database for dbt
+builds, fixture loading and destructive integration procedures.
+
 
 ### Running PostgreSQL Regression Tests
 
@@ -129,6 +203,15 @@ python -m pip install -r analytics/requirements.txt
   export LOTUSLEARN_PYTHON_BIN="$(command -v python)"
   export LOTUSLEARN_PYTHON_EXECUTABLE="$LOTUSLEARN_PYTHON_BIN"
 
+  export LOTUSLEARN_DB_HOST=127.0.0.1
+  export LOTUSLEARN_DB_PORT=55432
+  export LOTUSLEARN_DB_USER=postgres
+  export LOTUSLEARN_DB_PASSWORD="$QA_PASSWORD"
+  export LOTUSLEARN_DB_NAME=lotuslearn_test
+  export LOTUSLEARN_ANALYTICS_SCHEMA=analytics
+  export LOTUSLEARN_OPERATIONAL_SCHEMA=public
+  export DBT_MANIFEST_PATH="$PWD/analytics/target/manifest.json"
+
   python - <<'PY'
 from lotuslearn_pipeline.postgres import PostgresAnalyticalDatabase
 
@@ -158,7 +241,6 @@ The container created by the example is disposable and is stopped on
 shell exit. Use a separate fresh QA database for other destructive
 integration-test or smoke-test workflows.
 
-
 ## Data Science Readiness & Research Questions
 
 LotusLearn collects structured, de-identified diagnostic telemetry designed for empirical educational evaluation. The DE-01 relational schema supports three initial research questions:
@@ -167,62 +249,52 @@ LotusLearn collects structured, de-identified diagnostic telemetry designed for 
 2. Research Question 2: How accurately does the grounded citation integrity ratio ($R_{\text{grounding}}$) predict teacher acceptance versus modification ($R_{\text{mod}}$) of AI-generated instructional recommendations?
 3. Research Question 3: What is the longitudinal decay rate of grammatical misconceptions (such as finished-time markers with present perfect) when targeted with code-verified differentiated interventions? [BLOCKED until a privacy-preserving stable learner identity exists]
 
-## Local development
+## Runtime configuration
 
-```bash
-# Clone the repository
-git clone <repo-url>
-cd lotuslearn-ai
+| Variable | Purpose |
+| --- | --- |
+| `NODE_ENV` | Development, test or production runtime |
+| `SDP_PROVIDER` | Deterministic local provider or Google Cloud SDP |
+| `GEMINI_API_KEY` | Server-side live Gemini inference credential |
+| `GOOGLE_CLOUD_PROJECT` | Google Cloud project for the privacy provider |
+| `LOTUSLEARN_PYTHON_BIN` | Explicit Python executable for persistence |
+| `LOTUSLEARN_PYTHON_EXECUTABLE` | Explicit Python executable for AI adapters |
+| `LOTUSLEARN_DATABASE_URL` | Analytical/persistence database configuration |
+| `LOTUSLEARN_TEST_DATABASE_URL` | Dedicated disposable test database |
+| `LOTUSLEARN_MONITORING_DATABASE_URL` | Separate monitoring connection |
 
-# Install Node dependencies
-npm ci
+SQLite is supported by the analytical pipeline. A configured PostgreSQL
+database is required by durable teacher-intervention persistence.
 
-# Set up environment variables
-cp .env.example .env
+Production mode requires the production privacy-provider configuration.
+Live cloud authentication, provider behavior and actual cloud deployment
+require separate acceptance.
 
-# Start development server (port 3000)
-npm run dev
-```
+## Documentation
+- [Synthetic-data engineering demonstration](docs/DEMO.md)
 
-## Quality Gates and Verification
+- [Architecture and data flow](docs/ARCHITECTURE.md)
+- [Engineering case study](docs/ENGINEERING_CASE_STUDY.md)
+- [Data foundation and historical domain model](docs/DATA_FOUNDATION.md)
+- [Architecture decision records](docs/adr/README.md)
+- [Deployment and operational guardrails](docs/DEPLOYMENT.md)
+- [Monitoring integration](monitoring/INTEGRATION.md)
+- [Monitoring reliability](monitoring/RELIABILITY.md)
+- [Contributing guidelines](CONTRIBUTING.md)
+- [Roadmap](ROADMAP.md)
 
-```bash
-# Zero-TypeScript repository policy
-npm run verify:zero-typescript
+## Known limitations
 
-# Node linting
-npm run lint
+- The release has local production-bundle smoke evidence, not a certified
+  live cloud deployment.
+- Live Gemini and Google Cloud SDP acceptance remains outstanding.
+- Alertmanager's default receiver is local-noop; production paging is
+  not active.
+- The Go governance component is not presented as a verified deployed
+  HTTP service.
+- Idle performance evidence is not a load test or a GPU benchmark.
+- Classroom World manual telemetry was not independently accepted.
+- No claim is made about real-student learning outcomes or production
+  traffic scale.
 
-# Full Node regression tests: run in the disposable QA session above.
-
-# Production bundle build
-npm run build
-
-# Python pipeline linting (ruff)
-npm run lint:python
-
-# Full Python regression tests: run in the disposable QA session above.
-
-# dbt analytical transformation parsing and contract verification
-npm run dbt:parse
-
-# End-to-end cross-language analytical pipeline execution
-npm run pipeline:run
-```
-
-## Environment
-
-Create a `.env` file based on `.env.example`:
-
-| Variable | Description | Required | Default |
-|---|---|---|---|
-| `NODE_ENV` | Runtime environment (`development`, `test`, `production`) | No | `development` |
-| `SDP_PROVIDER` | Privacy provider: `deterministic` or `google` | No | `deterministic` in dev/test, `google` in prod |
-| `GEMINI_API_KEY` | Google Gemini API key for server-side inference | For live AI runs | None |
-| `GOOGLE_CLOUD_PROJECT` | GCP project ID for Google Cloud SDP API calls | Required in production | None |
-| `LOTUSLEARN_DATABASE_URL` | PostgreSQL connection URL | No | SQLite `:memory:` when unset |
-
-### Privacy provider modes
-
-- `deterministic`: Fast, hermetic privacy filter for local development, automated test suites, and offline demonstrations. Does not require GCP credentials or cloud network connectivity. Strips student identifiers (names, emails, phones) and produces safe synthetic visual redactions.
-- `google`: Production Google Cloud Sensitive Data Protection (DLP v2 REST API). Authenticates automatically via Google Application Default Credentials (ADC) attached to the deployed cloud workload or developer workstation. Production mode strictly enforces this provider and fails closed on startup if not configured.
+The educator retains review authority over instructional recommendations.

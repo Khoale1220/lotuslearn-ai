@@ -1,5 +1,33 @@
 # LotusLearn - Roadmap
 
+## Current accepted release - November 2026
+
+- PR #57: Classroom World, teacher intervention persistence and release
+  runtime acceptance.
+- PR #58: full Node CI test discovery and PostgreSQL isolation.
+- Verified main baseline: `e448e2c895239fa12998454ed03366e7aad8b341`.
+- Full Node CI regression: 1,322/1,322 across 150 files.
+- G12.2-G12.3 architecture documentation and case study: accepted.
+- G12.4 runtime and reproduction documentation: local acceptance
+  PASS, committed and pushed on the portfolio documentation branch.
+- G12.5 recruiter-facing portfolio and career materials: prepared
+  for final review.
+- Next: final portfolio PR, applicable CI, merge and release tag.
+
+### Remaining work
+
+- Review G12.5 career materials and the final public portfolio presentation.
+- Complete the portfolio presentation and final documentation review.
+- Submit the documentation release through the existing CI gates.
+- Separately evaluate live cloud providers and deployment readiness.
+- Configure and verify production monitoring receivers only when needed.
+- Review preserved legacy workspace differences before any cleanup.
+
+The original planning sections below are retained as historical context.
+For the current implemented architecture, see
+[Architecture and data flow](docs/ARCHITECTURE.md).
+
+
 ## Now (Current Hardened Baseline)
 
 - **Pre-AI Privacy Boundary**: Dual-mode privacy gateway utilizing Google Cloud Sensitive Data Protection (REST API v2 via Application Default Credentials) in production and a deterministic regex sanitizer in development/test.
