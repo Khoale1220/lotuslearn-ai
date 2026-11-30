@@ -14,6 +14,21 @@ jobs:
     name: Node Quality Gates
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: llqa_ci_only
+          POSTGRES_DB: lotuslearn_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d lotuslearn_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -51,7 +66,39 @@ jobs:
           python -m pip check
 
       - name: Run full Node regression suite
-        run: npm test
+        env:
+          LOTUSLEARN_TEST_DATABASE_URL: postgresql://postgres:llqa_ci_only@127.0.0.1:5432/lotuslearn_test
+          LOTUSLEARN_DATABASE_URL: postgresql://postgres:llqa_ci_only@127.0.0.1:5432/lotuslearn_test
+        run: |
+          export LOTUSLEARN_PYTHON_BIN="$(command -v python)"
+          export LOTUSLEARN_PYTHON_EXECUTABLE="$LOTUSLEARN_PYTHON_BIN"
+          python - <<'PY'
+          import os
+          import psycopg
+          from lotuslearn_pipeline.postgres import PostgresAnalyticalDatabase
+
+          url = os.environ["LOTUSLEARN_TEST_DATABASE_URL"]
+          with psycopg.connect(url) as conn:
+              database, version = conn.execute(
+                  "SELECT current_database(), "
+                  "current_setting('server_version_num')::int"
+              ).fetchone()
+              tables = conn.execute(
+                  "SELECT count(*) FROM information_schema.tables "
+                  "WHERE table_schema = 'public'"
+              ).fetchone()[0]
+              if database != "lotuslearn_test" or not 180000 <= version < 190000:
+                  raise RuntimeError("Unexpected CI database")
+              if tables != 0:
+                  raise RuntimeError("CI database is not fresh")
+
+          db = PostgresAnalyticalDatabase(connection_url=url)
+          try:
+              db.initialize_schema()
+          finally:
+              db.close()
+          PY
+          npm test
 
       - name: Build production bundle
         run: npm run build

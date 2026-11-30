@@ -13,7 +13,7 @@
                     "start":  "node dist/server.js",
                     "preview":  "vite preview",
                     "clean":  "node scripts/clean.js",
-                    "test":  "node --test server/services/pipelineRegression.test.js server/services/pythonObserverAdapter.test.js src/context/ThemeContext.test.js server/services/pythonDiagnosisAdapter.test.js",
+                    "test":  "node scripts/run_node_tests.js",
                     "test:python":  "pytest pipelines/tests",
                     "lint":  "oxlint",
                     "lint:python":  "ruff check pipelines",

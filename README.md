@@ -78,18 +78,86 @@ The data engineering milestones establish a verifiable analytical event contract
    - Single Metric Authority (`pipelines/src/lotuslearn_pipeline/sql/metrics.sql`): Business logic exists exclusively in authoritative SQL files executed identically across engines.
 5. Standard Wheel Packaging (`pipelines/pyproject.toml`): Distributes the pipeline as a standalone wheel package containing all JSON schemas, SQL transformations, and versioned PostgreSQL migrations.
 
-### Running PostgreSQL Locally
+### Running PostgreSQL Regression Tests
+
+The full Node test command discovers JavaScript test files in the Git
+checkout, including the real Node-to-Python-to-PostgreSQL integration
+tests. It requires an initialized, disposable PostgreSQL 18 database
+named `lotuslearn_test`.
+
+Never point regression tests at a development or production database.
+Both test database URLs must refer to the same dedicated loopback
+database. The test runner rejects an absent or unsafe database
+configuration.
+
+With Node.js 22+, Docker, and an activated Python 3.11 virtual
+environment, run the following Bash commands from the repository root:
 
 ```bash
-# Start PostgreSQL 18 service container
-docker compose up -d
+npm ci
+python -m pip install -e "./pipelines[dev]"
+python -m pip install -r analytics/requirements.txt
 
-# Run Python test suite with PostgreSQL and SQLite parity tests
-LOTUSLEARN_DATABASE_URL="postgresql://lotuslearn:lotuslearn_dev_password@localhost:5432/lotuslearn_dev" pytest pipelines/tests
+(
+  set -euo pipefail
 
-# Run cross-language smoke test against PostgreSQL
-npm run pipeline:run:postgres
+  QA_PASSWORD="$(python -c 'import secrets; print(secrets.token_hex(24))')"
+
+  QA_CONTAINER="$(POSTGRES_PASSWORD="$QA_PASSWORD" docker run \
+    --rm -d \
+    -e POSTGRES_PASSWORD \
+    -e POSTGRES_USER=postgres \
+    -e POSTGRES_DB=lotuslearn_test \
+    -p 127.0.0.1:55432:5432 \
+    postgres:18)"
+
+  trap 'docker stop "$QA_CONTAINER" >/dev/null' EXIT
+
+  for attempt in $(seq 1 60); do
+    if docker exec "$QA_CONTAINER" \
+      pg_isready -h 127.0.0.1 -U postgres -d lotuslearn_test; then
+      break
+    fi
+    sleep 1
+  done
+
+  docker exec "$QA_CONTAINER" \
+    pg_isready -h 127.0.0.1 -U postgres -d lotuslearn_test
+
+  export LOTUSLEARN_TEST_DATABASE_URL="postgresql://postgres:${QA_PASSWORD}@127.0.0.1:55432/lotuslearn_test"
+  export LOTUSLEARN_DATABASE_URL="$LOTUSLEARN_TEST_DATABASE_URL"
+  export LOTUSLEARN_PYTHON_BIN="$(command -v python)"
+  export LOTUSLEARN_PYTHON_EXECUTABLE="$LOTUSLEARN_PYTHON_BIN"
+
+  python - <<'PY'
+from lotuslearn_pipeline.postgres import PostgresAnalyticalDatabase
+
+db = PostgresAnalyticalDatabase()
+try:
+    db.initialize_schema()
+finally:
+    db.close()
+PY
+
+  dbt parse --project-dir analytics --profiles-dir analytics \
+    --warn-error --no-partial-parse
+
+  npm test
+  python -m pytest pipelines/tests
+)
 ```
+
+Inspect the discovered Node test inventory without running tests or
+connecting to a database:
+
+```bash
+npm test -- --list
+```
+
+The container created by the example is disposable and is stopped on
+shell exit. Use a separate fresh QA database for other destructive
+integration-test or smoke-test workflows.
+
 
 ## Data Science Readiness & Research Questions
 
@@ -125,8 +193,7 @@ npm run verify:zero-typescript
 # Node linting
 npm run lint
 
-# Automated Node regression tests
-npm test
+# Full Node regression tests: run in the disposable QA session above.
 
 # Production bundle build
 npm run build
@@ -134,8 +201,7 @@ npm run build
 # Python pipeline linting (ruff)
 npm run lint:python
 
-# Python pipeline unit & integration tests
-npm run test:python
+# Full Python regression tests: run in the disposable QA session above.
 
 # dbt analytical transformation parsing and contract verification
 npm run dbt:parse
