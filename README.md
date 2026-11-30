@@ -9,6 +9,11 @@ durable persistence, governed analytics and operational reliability.
 The interactive Classroom World provides a teacher-facing product
 experience built on these contracts.
 
+**For engineering reviewers:** Start with the
+[portfolio brief](docs/PORTFOLIO.md), the
+[reproducible demonstration](docs/DEMO.md) and the
+[engineering case study](docs/ENGINEERING_CASE_STUDY.md).
+
 ## Engineering highlights
 
 - Canonical analytical events with deterministic SHA-256 identities.

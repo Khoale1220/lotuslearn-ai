@@ -8,13 +8,15 @@
 - Verified main baseline: `e448e2c895239fa12998454ed03366e7aad8b341`.
 - Full Node CI regression: 1,322/1,322 across 150 files.
 - G12.2-G12.3 architecture documentation and case study: accepted.
-- G12.4 synthetic-data runtime demonstration: local scoped PASS.
-- Current portfolio work: publish demo reproduction documentation,
-  complete career presentation and submit the final portfolio PR.
+- G12.4 runtime and reproduction documentation: local acceptance
+  PASS, committed and pushed on the portfolio documentation branch.
+- G12.5 recruiter-facing portfolio and career materials: prepared
+  for final review.
+- Next: final portfolio PR, applicable CI, merge and release tag.
 
 ### Remaining work
 
-- Validate and publish the consolidated demonstration documentation.
+- Review G12.5 career materials and the final public portfolio presentation.
 - Complete the portfolio presentation and final documentation review.
 - Submit the documentation release through the existing CI gates.
 - Separately evaluate live cloud providers and deployment readiness.
