@@ -291,6 +291,8 @@ function createEliteClassroomDoorInteraction({
     scene.traverseVisible(object => {
       if (
         object.isMesh &&
+        !(object.parent === corridor &&
+          object.userData?.interactionExcluded === true) &&
         object.layers.test(camera.layers)
       ) {
         candidates.push(object);
