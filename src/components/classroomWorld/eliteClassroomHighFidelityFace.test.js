@@ -11,7 +11,7 @@ import {
 } from "./eliteClassroomVisualPalette.js";
 
 for (const mode of ["retro", "hd"]) {
-  test(`CW-HF02A ${mode}: shared detailed avatar and stable bounds`, () => {
+  test(`CW-HF02A ${mode}: variant-aware detailed avatar and stable bounds`, () => {
     const scene = new THREE.Scene();
     const interactiveMeshes = [];
 
@@ -41,7 +41,13 @@ for (const mode of ["retro", "hd"]) {
       );
 
       assert.equal(avatars.length, 2);
-      assert.strictEqual(avatars[0].geometry, avatars[1].geometry);
+      if (mode === "retro") {
+        assert.strictEqual(avatars[0].geometry, avatars[1].geometry);
+      } else {
+        assert.notStrictEqual(avatars[0].geometry, avatars[1].geometry);
+        assert.equal(avatars[0].geometry.userData.syntheticAppearance?.preset, 0);
+        assert.equal(avatars[1].geometry.userData.syntheticAppearance?.preset, 1);
+      }
       assert.strictEqual(avatars[0].material, avatars[1].material);
 
       for (const avatar of avatars) {
@@ -50,22 +56,35 @@ for (const mode of ["retro", "hd"]) {
         assert.equal(avatar.material.flatShading, true);
       }
 
-      const geometry = avatars[0].geometry;
-      assert.ok(geometry.getAttribute("position").count > 500);
-
-      geometry.computeBoundingBox();
-      const bounds = geometry.boundingBox;
-
-      // Accepted silhouette envelope: no larger character.
       const near = (a, b) => Math.abs(a - b) < 0.001;
 
-      assert.ok(near(bounds.min.x, -0.205));
-      assert.ok(near(bounds.max.x, 0.205));
-      assert.ok(near(bounds.min.y, 0.08));
-      assert.ok(near(bounds.max.y, 1.145));
-      assert.ok(near(bounds.min.z, -0.19));
-      assert.ok(near(bounds.max.z, 0.125));
+      for (let seatIndex = 0; seatIndex < avatars.length; seatIndex++) {
+        const geometry = avatars[seatIndex].geometry;
 
+        assert.ok(geometry.getAttribute("position").count > 500);
+        geometry.computeBoundingBox();
+
+        const bounds = geometry.boundingBox;
+
+        if (mode === "retro") {
+          assert.ok(near(bounds.min.x, -0.205));
+          assert.ok(near(bounds.max.x, 0.205));
+          assert.ok(near(bounds.min.y, 0.08));
+          assert.ok(near(bounds.max.y, 1.145));
+          assert.ok(near(bounds.min.z, -0.19));
+          assert.ok(near(bounds.max.z, 0.125));
+        } else {
+          // Envelope covers all 8 validated HD geometry variants.
+          assert.ok(bounds.min.x >= -0.24 && bounds.max.x <= 0.24);
+          assert.ok(bounds.min.y >= 0.075 && bounds.max.y <= 1.15);
+          assert.ok(bounds.min.z >= -0.206 && bounds.max.z <= 0.19);
+
+          assert.equal(
+            geometry.userData.syntheticAppearance?.preset,
+            seatIndex
+          );
+        }
+      }
       const repeat = controller.syncStore(store);
       assert.equal(repeat.visibleCount, 2);
       assert.equal(interactiveMeshes.length, 2);

@@ -5,6 +5,10 @@ import { INTERACTION_DISTANCE } from "./classroomWorldContract.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { createDynamicStudentRoster } from "./studentRoster.js";
 import { createStudentSceneRoster } from "./studentSceneRoster.js";
+import {
+  ELITE_HD_AVATAR_VARIANT_COUNT,
+  createEliteHdStudentAvatarGeometry
+} from "./eliteHdStudentAvatarFidelityV2.js";
 
 import {
   ELITE_CLASSROOM_GEOMETRY as room
@@ -493,6 +497,13 @@ function createEliteStudentRosterController({
     ELITE_SEATING_PLAN.seatsPerRow;
 
   const geometry = createEliteStudentAvatarGeometry(palette.id);
+  // Reusable synthetic visual archetypes, never inferred from intelligence.
+  const hdAvatarVariants = palette.id === "hd"
+    ? Array.from(
+        { length: ELITE_HD_AVATAR_VARIANT_COUNT },
+        (_, i) => createEliteHdStudentAvatarGeometry(i)
+      )
+    : [];
 
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -559,6 +570,23 @@ function createEliteStudentRosterController({
 
     const result = sceneRoster.sync(projected);
 
+    // Preserve the existing roster and pickable meshes.
+    // A seat's visual presentation is synthetic, not a demographic claim.
+    if (hdAvatarVariants.length) {
+      const seatByKey = new Map(
+        projected.map(student => [student.studentKey, student.seatIndex])
+      );
+
+      for (const mesh of interactiveMeshes) {
+        if (mesh.name !== "elite-seated-student") continue;
+        const seatIndex = seatByKey.get(mesh.userData.studentKey);
+        if (Number.isInteger(seatIndex)) {
+          mesh.geometry =
+            hdAvatarVariants[seatIndex % hdAvatarVariants.length];
+        }
+      }
+    }
+
     return snapshot(
       projected.length ? "ready" : "empty",
       roster.length,
@@ -575,6 +603,9 @@ function createEliteStudentRosterController({
       sceneRoster.dispose();
     } finally {
       geometry.dispose();
+      for (const avatarGeometry of hdAvatarVariants) {
+        avatarGeometry.dispose();
+      }
       material.dispose();
     }
   }
