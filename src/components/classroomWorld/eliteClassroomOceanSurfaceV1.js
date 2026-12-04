@@ -12,7 +12,7 @@ const ELITE_OCEAN_SURFACE_V1 = Object.freeze({
   driftV: 0.006
 });
 
-function createOceanNormalMap() {
+function createOceanNormalMap(refined = false) {
   const size = ELITE_OCEAN_SURFACE_V1.normalSize;
   const pixels = new Uint8Array(size * size * 4);
   const tau = 2 * Math.PI;
@@ -25,9 +25,17 @@ function createOceanNormalMap() {
       const b = Math.cos(7 * u - 5 * v);
       const c = Math.cos(11 * u + 9 * v);
 
+      // HF04.1B: restrained HD-only micro-wave detail.
+      // Integer harmonics preserve seamless texture tiling.
+      const d = refined ? Math.cos(17 * u + 13 * v) : 0;
+      const e = refined ? Math.cos(23 * u - 19 * v) : 0;
+
+      const baseX = -(0.15 * a + 0.08 * b + 0.04 * c);
+      const baseY = -(0.11 * a - 0.09 * b + 0.035 * c);
+
       const n = new THREE.Vector3(
-        -(0.15 * a + 0.08 * b + 0.04 * c),
-        -(0.11 * a - 0.09 * b + 0.035 * c),
+        refined ? baseX - 0.012 * d - 0.006 * e : baseX,
+        refined ? baseY - 0.009 * d + 0.005 * e : baseY,
         1
       ).normalize();
 
@@ -73,7 +81,7 @@ function createEliteClassroomOceanSurfaceV1({ scene, mode = "hd" } = {}) {
   const retro = mode === "retro";
   const settings = ELITE_OCEAN_SURFACE_V1;
   const subdivisions = retro ? 40 : settings.subdivisions;
-  const normalMap = createOceanNormalMap();
+  const normalMap = createOceanNormalMap(!retro);
 
   const geometry = new THREE.PlaneGeometry(
     settings.size,

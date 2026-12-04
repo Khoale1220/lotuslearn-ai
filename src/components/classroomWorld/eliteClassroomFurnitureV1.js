@@ -33,6 +33,8 @@ function createEliteClassroomFurnitureV1({
     top: new THREE.MeshStandardMaterial({
       color: palette.colors.deskTop,
       map: surfaceTextures?.deskTop ?? null,
+      normalMap: surfaceTextures?.deskTopNormal ?? null,
+      normalScale: new THREE.Vector2(0.075, 0.075),
       roughness: 0.82
     }),
     metal: new THREE.MeshStandardMaterial({
@@ -83,6 +85,28 @@ function createEliteClassroomFurnitureV1({
     "elite-chair-legs", materials.metal, 120
   );
 
+  // HF05A: one HD-only instanced layer using shared resources.
+  const hdDetails = palette.id === "hd"
+    ? instanced(
+        "elite-furniture-hd-joints-and-rails",
+        materials.metal,
+        desks.length * 10 + 2
+      )
+    : null;
+  let hdDetailIndex = 0;
+
+  if (hdDetails) {
+    hdDetails.castShadow = false;
+    hdDetails.receiveShadow = false;
+    hdDetails.userData.visualOnly = true;
+    hdDetails.raycast = () => {};
+  }
+
+  function addHdDetail(x, y, z, w, h, d) {
+    if (!hdDetails) return;
+    setAt(hdDetails, hdDetailIndex++, x, y, z, w, h, d);
+  }
+
   for (let i = 0; i < desks.length; i++) {
     const desk = desks[i];
     const x = (desk.minX + desk.maxX) / 2;
@@ -91,6 +115,12 @@ function createEliteClassroomFurnitureV1({
     const depth = desk.maxZ - desk.minZ;
 
     setAt(desktops, i, x, 0.75, z, width, 0.05, depth);
+    for (const side of [-1, 1]) {
+      addHdDetail(
+        x, 0.721, z + side * (depth / 2 - 0.06),
+        width - 0.22, 0.014, 0.014
+      );
+    }
 
     let leg = 4 * i;
     for (const dx of [-width / 2 + 0.09, width / 2 - 0.09]) {
@@ -99,6 +129,7 @@ function createEliteClassroomFurnitureV1({
           deskLegs, leg++, x + dx, 0.365, z + dz,
           0.045, 0.73, 0.045
         );
+        addHdDetail(x + dx, 0.708, z + dz, 0.05, 0.038, 0.05);
       }
     }
 
@@ -112,6 +143,12 @@ function createEliteClassroomFurnitureV1({
         0.06,
         ELITE_CHAIR_FOOTPRINT.seatDepth
       );
+      for (const side of [-1, 1]) {
+        addHdDetail(
+          seat.x, 0.412, chairZ + side * 0.14,
+          0.34, 0.016, 0.014
+        );
+      }
       setAt(
         chairBacks, seatIndex, seat.x, 0.74,
         chairZ + ELITE_CHAIR_FOOTPRINT.backOffsetZ,
@@ -167,8 +204,20 @@ function createEliteClassroomFurnitureV1({
     );
   }
 
+  for (const side of [-1, 1]) {
+    addHdDetail(
+      t.x, 0.728, t.z + side * (t.depth / 2 - 0.06),
+      t.width - 0.24, 0.014, 0.014
+    );
+  }
+
+  if (hdDetails && hdDetailIndex !== hdDetails.count) {
+    throw new Error("HF05A_HD_DETAIL_COUNT_MISMATCH");
+  }
+
   for (const mesh of [
-    desktops, deskLegs, chairSeats, chairBacks, chairLegs
+    desktops, deskLegs, chairSeats, chairBacks, chairLegs,
+    ...(hdDetails ? [hdDetails] : [])
   ]) {
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingBox();

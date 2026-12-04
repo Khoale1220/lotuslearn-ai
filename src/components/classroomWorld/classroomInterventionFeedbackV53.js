@@ -26,12 +26,8 @@ function normalizeStudentKey(
 function normalizeStudentLabel(
   student
 ) {
-  const candidates = [
-    student?.safeLabel,
-    student?.displayLabel,
-    student?.label,
-    student?.studentKey
-  ];
+  const internalKey = normalizeStudentKey(student?.studentKey)?.toLowerCase() ?? "";
+  const candidates = [student?.safeLabel,student?.displayLabel,student?.label];
 
   for (
     const candidate
@@ -41,7 +37,7 @@ function normalizeStudentLabel(
       typeof candidate ===
         "string" &&
       candidate.trim() !==
-        ""
+        "" && (!internalKey || !candidate.toLowerCase().includes(internalKey))
     ) {
       return candidate.trim();
     }
@@ -235,11 +231,12 @@ function createClassroomInterventionFeedbackV53({
     studentKey:
       targetStudentKey,
 
-    studentLabel:
-      target?.label ??
-      normalizeStudentLabel(
-        selectedStudent
-      ),
+    studentLabel: normalizeStudentLabel({
+      studentKey: targetStudentKey,
+      safeLabel: target?.label,
+      displayLabel: selectedStudent?.safeLabel,
+      label: selectedStudent?.displayLabel ?? selectedStudent?.label
+    }),
 
     title:
       presentation.title,

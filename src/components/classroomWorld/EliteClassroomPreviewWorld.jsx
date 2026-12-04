@@ -64,7 +64,7 @@ function createStudentHudRows(student) {
     .map((field) => ({
       field,
       label: formatStudentHudLabel(field),
-      value: formatStudentHudValue(student[field])
+      value: formatStudentHudValue(student[field], field)
     }));
 }
 export default function EliteClassroomPreviewWorld({
@@ -394,6 +394,7 @@ export default function EliteClassroomPreviewWorld({
 
       wallClock = createEliteClassroomWallClock({
         scene,
+        mode: palette.id,
         interiorRoots: [
           preview.root,
           preview.furniture?.root,
@@ -834,7 +835,7 @@ export default function EliteClassroomPreviewWorld({
                   aria-live={interventionFeedback.ariaLive}
                   aria-atomic="true"
                   data-phase={interventionFeedback.phase}
-                  data-student-key={interventionFeedback.studentKey}
+
                 >
                   <strong>{interventionFeedback.title}</strong>
                   {interventionFeedback.detail !== interventionFeedback.title && (
