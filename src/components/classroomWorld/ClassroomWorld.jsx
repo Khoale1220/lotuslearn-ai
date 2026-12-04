@@ -1,4 +1,5 @@
 import { isolateClassroomHdVisualLayersR74B10B } from "./classroomHdVisualLayerIsolationR74B10B.js";
+import { formatStudentHudLabel, formatStudentHudValue } from "./classroomStudentHudPresentation.js";
 import { createClassroomEnvironmentalAudioV20 } from "./classroomEnvironmentalAudioV20.js";
 import {
   createClassroomVisualFidelityV22
@@ -208,45 +209,16 @@ function createCollisionObstaclesFromRoster(roster) {
   });
 }
 
-function formatStudentHudLabel(field) {
-  return field
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/[_-]+/g, " ")
-    .trim()
-    .toUpperCase();
-}
-
-function formatStudentHudValue(value) {
-  if (value === null || value === undefined || value === "") {
-    return "—";
+function safeStudentHudDisplayLabel(student) {
+  const key = typeof student?.studentKey === "string"
+    ? student.studentKey.trim().toLowerCase()
+    : "";
+  for (const candidate of [student?.safeLabel, student?.displayLabel, student?.label]) {
+    if (typeof candidate !== "string") continue;
+    const value = candidate.trim();
+    if (value && (!key || !value.toLowerCase().includes(key))) return value;
   }
-
-  if (Array.isArray(value)) {
-    return value.length > 0
-      ? value.map((item) => String(item)).join(" • ")
-      : "—";
-  }
-
-  if (typeof value === "boolean") {
-    return value ? "YES" : "NO";
-  }
-
-  if (
-    typeof value === "number" &&
-    Number.isFinite(value)
-  ) {
-    if (value >= 0 && value <= 1) {
-      return `${Math.round(value * 100)}%`;
-    }
-
-    return String(value);
-  }
-
-  if (typeof value === "object") {
-    return JSON.stringify(value);
-  }
-
-  return String(value);
+  return "SELECTED STUDENT";
 }
 
 function createStudentHudRows(student) {
@@ -263,7 +235,7 @@ function createStudentHudRows(student) {
     .map((field) => ({
       field,
       label: formatStudentHudLabel(field),
-      value: formatStudentHudValue(student[field])
+      value: formatStudentHudValue(student[field], field)
     }));
 }
 function ClassroomWorld({
@@ -1809,12 +1781,10 @@ const classroomInteractionAuthorityV11 =
               </small>
 
               <strong>
-                {selectedStudent.displayLabel}
+                {safeStudentHudDisplayLabel(selectedStudent)}
               </strong>
 
-              <span>
-                {selectedStudent.studentKey}
-              </span>
+              {/* Student identity keys are not displayed in the HUD. */}
             </div>
 
             <button
@@ -1849,7 +1819,13 @@ const classroomInteractionAuthorityV11 =
                 >
                   <dt>{label}</dt>
                   <dd>{value}</dd>
-                      {selectedStudent && typeof onTeacherIntervention === "function" ? (
+
+</div>
+              )
+            )}
+          </dl>
+
+          {selectedStudent && typeof onTeacherIntervention === "function" ? (
         <div className="classroom-world__teacher-intervention">
           <button
             type="button"
@@ -1865,11 +1841,7 @@ const classroomInteractionAuthorityV11 =
                       new globalThis.CustomEvent(
                         RETRO_TEACHER_INTERVENTION_UI_EVENT,
                         {
-                          detail: {
-                            studentKey:
-                              selectedStudent?.studentKey ??
-                              null
-                          }
+                          detail: { type: "intervention-requested" }
                         }
                       )
                     );
@@ -1900,7 +1872,7 @@ const classroomInteractionAuthorityV11 =
               aria-live={interventionFeedback.ariaLive}
               aria-atomic="true"
               data-phase={interventionFeedback.phase}
-              data-student-key={interventionFeedback.studentKey}
+
             >
               <strong>
                 {interventionFeedback.title}
@@ -1927,10 +1899,7 @@ const classroomInteractionAuthorityV11 =
           ) : null}
         </div>
       ) : null}
-</div>
-              )
-            )}
-          </dl>
+
 
           <footer className="cw-world__student-hud-footer">
             <span>[E] INSPECT</span>

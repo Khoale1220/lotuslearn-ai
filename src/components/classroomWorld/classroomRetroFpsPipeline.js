@@ -1038,15 +1038,7 @@ function createClassroomRetroFpsPipeline({
       "#f0ca55";
   }
 
-  function onInterventionUiEvent(
-    event
-  ) {
-    notifyIntervention(
-      event?.detail
-        ?.studentKey ??
-      null
-    );
-  }
+  function onInterventionUiEvent() { notifyIntervention(null); }
 
   if (
     typeof globalThis
@@ -1123,7 +1115,7 @@ function createClassroomRetroFpsPipeline({
 
     targetCell.textContent =
       normalizedTarget
-        ? `TARGET: ${normalizedTarget}`
+        ? "TARGET: LOCKED"
         : "TARGET: NONE";
 
     targetCell.style.background =

@@ -6,7 +6,24 @@ function formatStudentHudLabel(field) {
     .toUpperCase();
 }
 
-function formatStudentHudValue(value) {
+function formatStudentHudValue(value, field = "") {
+  if (field === "provenance") {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      return "—";
+    }
+    const sourceType = typeof value.sourceType === "string"
+      ? value.sourceType.trim() : "";
+    const analysisVersion = typeof value.analysisVersion === "string"
+      ? value.analysisVersion.trim() : "";
+    const displaySource = sourceType.replace(/[-_]+/g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase())
+      .replace(/\bQa\b/g, "QA");
+    const parts = [
+      displaySource ? "SOURCE: " + displaySource : null,
+      analysisVersion ? "VERSION: " + analysisVersion : null
+    ].filter(Boolean);
+    return parts.length ? parts.join(" • ") : "—";
+  }
   if (value === null || value === undefined || value === "") {
     return "—";
   }
