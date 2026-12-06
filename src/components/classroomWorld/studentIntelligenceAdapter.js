@@ -129,6 +129,13 @@ function maxPriority(...values) {
   return result;
 }
 
+// Fail-closed: no unverified source prose enters Classroom World HUD.
+function toHudCategoryLabels(items, category) {
+  return items.map((_item, index) =>
+    `${category} ${String(index + 1).padStart(2, "0")}`
+  );
+}
+
 function createSafeIdentity(index) {
   const ordinal = String(index + 1).padStart(2, "0");
 
@@ -337,10 +344,13 @@ function adaptStudentIntelligence({
           interventionPriority,
           misconceptions
         ),
-        strengths,
-        misconceptions,
+        strengths: toHudCategoryLabels(strengths, "Learning strength"),
+        misconceptions: toHudCategoryLabels(misconceptions, "Learning gap"),
         interventionPriority,
-        recommendedActions,
+        recommendedActions: toHudCategoryLabels(
+          recommendedActions,
+          "Teacher follow-up"
+        ),
         confidence,
         provenance: {
           analysisVersion: normalizedAnalysisVersion,

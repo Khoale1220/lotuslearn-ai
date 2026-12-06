@@ -12,7 +12,7 @@ import {
   materializeTeacherIntervention
 } from "./components/classroomWorld/teacherInterventionCommand.js";
 import { createStudentIntelligenceBridge } from "./components/classroomWorld/studentIntelligenceBridge.js";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { OverviewDashboard } from "./components/OverviewDashboard";
@@ -150,53 +150,6 @@ function App() {
   const [isSidebarOpenMobile, setIsSidebarOpenMobile] = useState(false);
   const [initialDemoLoad, setInitialDemoLoad] = useState(false);
   const [statusAnnouncement] = useState("");
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem("lotuslearn_sessions");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const sessions = parsed.map((item) => {
-            const res = item.result || item;
-            const normalizedClusters = (res.misconceptionClusters || []).map((c) => {
-              const canonical = getCanonicalTeacherDecision(c);
-              return {
-                ...c,
-                status: canonical,
-                teacherDecision: canonical
-              };
-            });
-            const normalizedInterventions = (res.interventions || []).map((i) => {
-              const canonical = getCanonicalTeacherDecision(i);
-              return {
-                ...i,
-                status: canonical,
-                teacherDecision: canonical
-              };
-            });
-            const normalizedResult = {
-              ...res,
-              misconceptionClusters: normalizedClusters,
-              interventions: normalizedInterventions
-            };
-            const sanitizedEvidenceList = item.sanitizedSubmissions || [];
-            return {
-              result: normalizedResult,
-              sanitizedSubmissions: sanitizedEvidenceList,
-              savedAt: item.savedAt || item.timestamp || (/* @__PURE__ */ new Date()).toISOString()
-            };
-          });
-          setSavedSessions(sessions);
-          const analyses = sessions.map((s) => s.result);
-          setSavedAnalyses(analyses);
-          setActiveAnalysis(analyses[0]);
-          setCachedSubmissions(sessions[0].sanitizedSubmissions || []);
-        }
-      }
-    } catch (err) {
-      console.error("Failed to restore saved analyses:", err);
-    }
-  }, []);
   const saveAnalysis = (newResult) => {
     const sanitizedSubmissionsToCache = newResult.normalizedSourceEvidence && newResult.normalizedSourceEvidence.length > 0 ? newResult.normalizedSourceEvidence.map((evidence) => ({
       studentId: evidence.studentId,
@@ -214,11 +167,7 @@ function App() {
     };
     setSavedSessions((prev) => {
       const updated = [sessionObj, ...prev.filter((p) => p.result.id !== newResult.id)];
-      try {
-        localStorage.setItem("lotuslearn_sessions", JSON.stringify(updated.slice(0, 10)));
-      } catch (e) {
-        console.error("Failed to cache session:", e);
-      }
+      // Keep student analysis sessions in memory only.
       return updated;
     });
     setSavedAnalyses((prev) => [newResult, ...prev.filter((p) => p.id !== newResult.id)]);
