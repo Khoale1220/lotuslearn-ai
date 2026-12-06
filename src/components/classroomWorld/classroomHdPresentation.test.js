@@ -1,111 +1,151 @@
-import assert from "node:assert/strict";
-import fs from "node:fs";
 import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 
 import {
-  computeHdRenderSize,
-  computeRetroRenderSize
-} from "./classroomRetroFpsPipeline.js";
+  getEliteRenderProfile,
+  getElitePreviewRenderSize,
+  getEliteRetroRenderSize
+} from "./eliteClassroomRenderBudgetE4.js";
 
-test("CW-HD renders small viewports at native resolution", () => {
+const world = readFileSync(
+  new URL("./EliteClassroomPreviewWorld.jsx", import.meta.url),
+  "utf8"
+).replace(/\r\n/g, "\n");
+
+test("Elite HD renders small viewports natively", () => {
   assert.deepEqual(
-    computeHdRenderSize({ displayWidth: 960, displayHeight: 540 }),
-    { width: 960, height: 540, aspect: 960 / 540 }
+    getElitePreviewRenderSize(960, 540),
+    { width: 960, height: 540 }
+  );
+
+  assert.deepEqual(
+    getElitePreviewRenderSize(320, 180),
+    { width: 320, height: 180 }
   );
 });
 
-test("CW-HD caps a Full HD viewport at 720p", () => {
+test("Elite HD caps full HD at 720p", () => {
   assert.deepEqual(
-    computeHdRenderSize({ displayWidth: 1920, displayHeight: 1080 }),
-    { width: 1280, height: 720, aspect: 1920 / 1080 }
+    getElitePreviewRenderSize(1920, 1080),
+    { width: 1280, height: 720 }
   );
 });
 
-test("CW-HD preserves aspect ratio for 4:3", () => {
-  assert.deepEqual(
-    computeHdRenderSize({ displayWidth: 1920, displayHeight: 1440 }),
-    { width: 960, height: 720, aspect: 1920 / 1440 }
-  );
-});
+test("HD preserves aspect across viewport orientations", () => {
+  for (const [w, h, expected] of [
+    [1920, 1440, { width: 960, height: 720 }],
+    [1080, 1920, { width: 405, height: 720 }],
+    [2560, 1080, { width: 1280, height: 540 }]
+  ]) {
+    const result = getElitePreviewRenderSize(w, h);
 
-test("CW-HD rejects invalid viewport dimensions", () => {
-  for (const width of [0, -2, NaN, Infinity]) {
-    assert.throws(
-      () => computeHdRenderSize({
-        displayWidth: width,
-        displayHeight: 720
-      }),
-      RangeError
+    assert.deepEqual(result, expected);
+
+    assert.ok(
+      Math.abs(result.width / result.height - w / h) < 0.001
     );
   }
 });
 
-test("CW-HD preserves the legacy retro contract", () => {
-  const retro = computeRetroRenderSize({
-    displayWidth: 1920,
-    displayHeight: 1080
-  });
-
-  assert.equal(retro.width, 426);
-  assert.equal(retro.height, 240);
+test("Both profiles reject invalid viewport dimensions", () => {
+  for (const fn of [
+    getElitePreviewRenderSize,
+    getEliteRetroRenderSize
+  ]) {
+    for (const bad of [0, -2, NaN, Infinity, -Infinity]) {
+      assert.throws(() => fn(bad, 720), RangeError);
+      assert.throws(() => fn(1280, bad), RangeError);
+    }
+  }
 });
 
-test("CW-HD production authority preserves locomotion", () => {
-  const world = fs.readFileSync(
-    new URL("./ClassroomWorld.jsx", import.meta.url),
-    "utf8"
-  );
+test("Retro uses its current bounded pixelated profile", () => {
+  const retro = getEliteRenderProfile("");
 
-  const pipeline = fs.readFileSync(
-    new URL("./classroomRetroFpsPipeline.js", import.meta.url),
-    "utf8"
-  );
+  assert.equal(retro.id, "retro");
+  assert.equal(retro.antialias, false);
+  assert.equal(retro.imageRendering, "pixelated");
 
-  assert.match(world, /presentationMode:\s*"hd"/u);
-  assert.match(world, /classroomRetroFpsPipeline\.resize\(\{/u);
-  assert.match(world, /yaw:\s*movementYaw/u);
-
-  assert.match(
-    pipeline,
-    /canvas\.style\.imageRendering\s*=\s*"auto"/u
-  );
-
-  assert.match(
-    pipeline,
-    /if\s*\(!hdMode\)\s*\{\s*applyRetroTextureSampling\(/u
-  );
-});
-
-test("R74B11Q8 HD resize uses canonical 720p", () => {
-  const source = fs.readFileSync(
-    new URL("./classroomRetroFpsPipeline.js", import.meta.url),
-    "utf8"
-  );
-
-  const start = source.indexOf("const renderSize = hdMode");
-  const end = source.indexOf("nativeSetSize(", start);
-
-  assert.ok(start >= 0 && end > start);
-
-  const block = source.slice(start, end + 150);
-
-  assert.match(block, /computeHdRenderSize\(/u);
-  assert.doesNotMatch(block, /900\s*\/\s*displayHeight/u);
-  assert.doesNotMatch(
-    block,
-    /renderSize\.(?:width|height)\s*=/u
-  );
-
-  assert.match(
-    block,
-    /nativeSetSize\(\s*renderSize\.width,\s*renderSize\.height,\s*false/u
+  assert.deepEqual(
+    getEliteRetroRenderSize(1920, 1080),
+    { width: 640, height: 360 }
   );
 
   assert.deepEqual(
-    computeHdRenderSize({
-      displayWidth: 1200,
-      displayHeight: 900
-    }),
-    { width: 960, height: 720, aspect: 4 / 3 }
+    getEliteRetroRenderSize(800, 600),
+    { width: 480, height: 360 }
   );
+});
+
+test("Presentation mode cannot replace movement authority", () => {
+  const hd = getEliteRenderProfile("?cwEliteRender=hd");
+
+  assert.equal(hd.id, "hd");
+  assert.equal(hd.antialias, true);
+  assert.equal(hd.imageRendering, "auto");
+
+  assert.match(world, /antialias: renderProfile\.antialias/);
+  assert.match(world, /imageRendering: renderProfile\.imageRendering/);
+
+  let previous = -1;
+
+  for (const token of [
+    "createThreeCameraMovementInput(keys)",
+    "stepPlayerLocomotion({",
+    "resolvePlayerCollision({",
+    "resolveVelocityAfterCollision({"
+  ]) {
+    const current = world.indexOf(token, previous + 1);
+
+    assert.ok(current > previous, token);
+
+    previous = current;
+  }
+});
+
+test("Actual viewport resize preserves render budget and camera aspect", () => {
+  const actual = world.match(
+    /const resize = \(\) => \{[\s\S]*?\n      \};/
+  );
+
+  assert.ok(actual);
+
+  for (const [mode, w, h, expected] of [
+    ["hd", 1200, 900, [960, 720, false]],
+    ["hd", 1080, 1920, [405, 720, false]],
+    ["hd", 1920, 1080, [1280, 720, false]],
+    ["retro", 1920, 1080, [640, 360, false]],
+    ["retro", 800, 600, [480, 360, false]]
+  ]) {
+    const calls = [];
+    let updates = 0;
+
+    const camera = {
+      aspect: 1,
+      updateProjectionMatrix() { updates++; }
+    };
+
+    runInNewContext(
+      actual[0] + "\nresize();",
+      {
+        host: { clientWidth: w, clientHeight: h },
+        renderer: {
+          setSize(...args) { calls.push(args); }
+        },
+        camera,
+        renderProfile: getEliteRenderProfile(
+          "?cwEliteRender=" + mode
+        ),
+        getElitePreviewRenderSize,
+        getEliteRetroRenderSize
+      },
+      { timeout: 1000 }
+    );
+
+    assert.deepEqual(calls, [expected]);
+    assert.equal(camera.aspect, w / h);
+    assert.equal(updates, 1);
+  }
 });

@@ -5,6 +5,10 @@ import { INTERACTION_DISTANCE } from "./classroomWorldContract.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { createDynamicStudentRoster } from "./studentRoster.js";
 import { createStudentSceneRoster } from "./studentSceneRoster.js";
+import {
+  ELITE_HD_AVATAR_VARIANT_COUNT,
+  createEliteHdStudentAvatarGeometry
+} from "./eliteHdStudentAvatarFidelityV2.js";
 
 import {
   ELITE_CLASSROOM_GEOMETRY as room
@@ -144,7 +148,9 @@ function createEliteClassroomRuntimePreview({
 
   try {
     surfaceTextures = createEliteSurfaceTextures(palette.id);
-    shell = createEliteClassroomWallShell({ scene, palette });
+    shell = createEliteClassroomWallShell({
+      scene, palette, surfaceTextures
+    });
     furniture = createEliteClassroomFurnitureV1({
       scene,
       palette,
@@ -158,6 +164,10 @@ function createEliteClassroomRuntimePreview({
       const geometry = new THREE.BoxGeometry(...size);
       const material = new THREE.MeshStandardMaterial({
         color,
+        normalMap: name === "elite-floor"
+          ? surfaceTextures.floorNormal
+          : null,
+        normalScale: new THREE.Vector2(0.07, 0.07),
         map: name === "elite-floor"
           ? surfaceTextures.floor
           : name === "elite-blackboard"
@@ -426,6 +436,36 @@ function createEliteStudentAvatarGeometry(mode = "hd") {
       }
     }
 
+    // CW-HF02A: facial micro-details inside the accepted
+    // seated-avatar silhouette. No new scene meshes.
+    // Synthetic appearance is independent of student data.
+    const faceHair = mode === "retro" ? 0x3e3330 : 0x49392f;
+    const faceShade = 0xb98a69;
+
+    for (const side of [-1, 1]) {
+      // Upper eyelid and subtle cheek definition.
+      part(0.023, 0.004, 0.003,
+        side * 0.046, 1.010, -0.116, faceShade);
+      part(0.017, 0.005, 0.003,
+        side * 0.070, 0.967, -0.112, faceShade);
+
+      // Small hair strands beneath the original fringe.
+      part(0.015, 0.015, 0.005,
+        side * 0.068, 1.064, -0.108, faceHair);
+
+      if (mode === "hd") {
+        part(0.025, 0.006, 0.003,
+          side * 0.046, 1.027, -0.115, faceHair);
+      }
+    }
+
+    if (mode === "hd") {
+      // Match the neutral expression already used by retro.
+      part(0.020, 0.024, 0.008,
+        0, 0.977, -0.115, faceShade);
+      part(0.030, 0.006, 0.005,
+        0, 0.950, -0.114, 0x95644e);
+    }
     const merged = mergeGeometries(parts);
 
     if (!merged) throw new Error("Avatar geometry merge failed");
@@ -457,6 +497,16 @@ function createEliteStudentRosterController({
     ELITE_SEATING_PLAN.seatsPerRow;
 
   const geometry = createEliteStudentAvatarGeometry(palette.id);
+  // Reusable synthetic visual archetypes, never inferred from intelligence.
+  const hdAvatarVariants = palette.id === "hd"
+    ? Array.from(
+        { length: ELITE_HD_AVATAR_VARIANT_COUNT },
+        (_, i) => createEliteHdStudentAvatarGeometry(i)
+      )
+    : [];
+
+  let hdVisualV2 = false;
+  let hdV2AvatarVariants = null;
 
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -523,6 +573,27 @@ function createEliteStudentRosterController({
 
     const result = sceneRoster.sync(projected);
 
+    // Preserve the existing roster and pickable meshes.
+    // A seat's visual presentation is synthetic, not a demographic claim.
+    const activeVariants = hdVisualV2 && hdV2AvatarVariants
+      ? hdV2AvatarVariants
+      : hdAvatarVariants;
+
+    if (activeVariants.length) {
+      const seatByKey = new Map(
+        projected.map(student => [student.studentKey, student.seatIndex])
+      );
+
+      for (const mesh of interactiveMeshes) {
+        if (mesh.name !== "elite-seated-student") continue;
+        const seatIndex = seatByKey.get(mesh.userData.studentKey);
+        if (Number.isInteger(seatIndex)) {
+          mesh.geometry =
+            activeVariants[seatIndex % activeVariants.length];
+        }
+      }
+    }
+
     return snapshot(
       projected.length ? "ready" : "empty",
       roster.length,
@@ -539,12 +610,59 @@ function createEliteStudentRosterController({
       sceneRoster.dispose();
     } finally {
       geometry.dispose();
+      for (const avatarGeometry of hdAvatarVariants) {
+        avatarGeometry.dispose();
+      }
+      if (hdV2AvatarVariants) {
+        for (const avatarGeometry of hdV2AvatarVariants) {
+          avatarGeometry.dispose();
+        }
+      }
       material.dispose();
     }
   }
 
+  function setVisualV2(enabled) {
+    if (disposed || palette.id !== "hd") return false;
+    const next = Boolean(enabled);
+    if (next === hdVisualV2) return hdVisualV2;
+
+    if (next && !hdV2AvatarVariants) {
+      const created = [];
+      try {
+        for (let i = 0; i < ELITE_HD_AVATAR_VARIANT_COUNT; i++) {
+          created.push(createEliteHdStudentAvatarGeometry(i, { visualV2: true }));
+        }
+      } catch (error) {
+        for (const geometry of created) geometry.dispose();
+        throw error;
+      }
+      hdV2AvatarVariants = created;
+    }
+
+    material.flatShading = !next;
+    material.roughness = next ? 0.62 : 0.9;
+    material.metalness = next ? 0.02 : 0;
+    material.needsUpdate = true;
+
+    const activeVariants = next ? hdV2AvatarVariants : hdAvatarVariants;
+    for (const mesh of interactiveMeshes) {
+      if (mesh.name !== "elite-seated-student") continue;
+      const idx = hdAvatarVariants.indexOf(mesh.geometry);
+      const v2Idx = hdV2AvatarVariants ? hdV2AvatarVariants.indexOf(mesh.geometry) : -1;
+      const variantIndex = idx >= 0 ? idx : v2Idx;
+      if (variantIndex >= 0) {
+        mesh.geometry = activeVariants[variantIndex];
+      }
+    }
+
+    hdVisualV2 = next;
+    return hdVisualV2;
+  }
+
   return Object.freeze({
     syncStore,
+    setVisualV2,
     dispose
   });
 }

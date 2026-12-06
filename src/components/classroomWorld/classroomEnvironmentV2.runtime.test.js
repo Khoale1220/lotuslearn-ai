@@ -1,135 +1,82 @@
-import assert from "node:assert/strict";
-import fs from "node:fs";
 import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
-const source =
-  fs.readFileSync(
-    new URL(
-      "./ClassroomWorld.jsx",
-      import.meta.url
-    ),
-    "utf8"
+const world = readFileSync(
+  new URL("./EliteClassroomPreviewWorld.jsx", import.meta.url), "utf8"
+);
+
+function ordered(...seams) {
+  let previous = -1;
+
+  for (const seam of seams) {
+    assert.equal(world.split(seam).length - 1, 1, seam);
+
+    const next = world.indexOf(seam);
+
+    assert.ok(next > previous, seam);
+    previous = next;
+  }
+}
+
+test("Elite environment constructs its dependencies before the first frame", () => {
+  ordered(
+    "const camera = new THREE.PerspectiveCamera(",
+    "preview = createEliteClassroomRuntimePreview(",
+    "sky = createEliteClassroomSkyEnvironmentV1(",
+    "details = createEliteClassroomVisualDetailsE5(",
+    "interiorFidelity = createEliteClassroomInteriorFidelity(",
+    "doorInteraction = createEliteClassroomDoorInteraction(",
+    "headphoneInteraction = createEliteClassroomHeadphoneInteraction(",
+    "wallClock = createEliteClassroomWallClock(",
+    "scene.add(light);",
+    "ocean = createEliteClassroomOceanSurfaceV1(",
+    "exteriorLife = createEliteClassroomExteriorLife(",
+    "const tick = () => {"
+  );
+});
+
+test("Environment updates use the existing bounded frame loop", () => {
+  ordered(
+    "frameTimer.update();",
+    "const dt = Math.min(frameTimer.getDelta(), 0.05)",
+    "ocean?.update(dt);",
+    "exteriorLife?.update(dt);",
+    "doorInteraction?.update(dt)",
+    "details?.updateShades(dt);",
+    "wallClock?.update();",
+    "renderer.render(scene, camera);"
   );
 
-test(
-  "CW06 Classroom Environment V2 runtime ownership",
-  async (t) => {
-    await t.test(
-      "environment layers build in deterministic order",
-      () => {
-        const visualIndex =
-          source.indexOf(
-            "createClassroomVisualSystem({"
-          );
+  assert.equal(
+    (world.match(/requestAnimationFrame\(tick\)/g) ?? []).length,
+    1
+  );
+});
 
-        const architectureIndex =
-          source.indexOf(
-            "createClassroomArchitectureV2({"
-          );
+test("Owned environment resources are disposed before the renderer", () => {
+  ordered(
+    "cancelAnimationFrame(frame);",
+    "studentRoster?.dispose();",
+    "wallClock?.dispose();",
+    "headphoneInteraction?.dispose();",
+    "doorInteraction?.dispose();",
+    "preview?.dispose();",
+    "exteriorLife?.dispose();",
+    "ocean?.dispose();",
+    "interiorFidelity?.dispose();",
+    "details?.dispose();",
+    "sky?.dispose();",
+    "renderer?.dispose();"
+  );
 
-        const furnitureIndex =
-          source.indexOf(
-            "createClassroomFurnitureV2({"
-          );
+  assert.ok(world.includes("object.shadow.dispose()"));
+  assert.ok(world.includes("scene.remove(light)"));
+});
 
-        const lightingIndex =
-          source.indexOf(
-            "createClassroomLightingV2({"
-          );
-
-        assert.ok(
-          visualIndex >= 0
-        );
-
-        assert.ok(
-          architectureIndex >
-          visualIndex
-        );
-
-        assert.ok(
-          furnitureIndex >
-          architectureIndex
-        );
-
-        assert.ok(
-          lightingIndex >
-          furnitureIndex
-        );
-      }
-    );
-
-    await t.test(
-      "environment resources dispose before visual system and renderer",
-      () => {
-        const furnitureDispose =
-          source.indexOf(
-            "classroomFurnitureV2.dispose();"
-          );
-
-        const lightingDispose =
-          source.indexOf(
-            "classroomLightingV2.dispose();"
-          );
-
-        const architectureDispose =
-          source.indexOf(
-            "classroomArchitectureV2.dispose();"
-          );
-
-        const visualDispose =
-          source.indexOf(
-            "classroomVisualSystem.dispose();"
-          );
-
-        const rendererDispose =
-          source.indexOf(
-            "renderer.dispose();"
-          );
-
-        assert.ok(
-          furnitureDispose >= 0
-        );
-
-        assert.ok(
-          lightingDispose >
-          furnitureDispose
-        );
-
-        assert.ok(
-          architectureDispose >
-          lightingDispose
-        );
-
-        assert.ok(
-          visualDispose >
-          architectureDispose
-        );
-
-        assert.ok(
-          rendererDispose >
-          visualDispose
-        );
-      }
-    );
-
-    await t.test(
-      "Locomotion V2 remains authoritative",
-      () => {
-        assert.match(
-          source,
-          /stepPlayerLocomotion\(\{/u
-        );
-
-        assert.match(
-          source,
-          /resolveVelocityAfterCollision\(\{/u
-        );
-
-        assert.doesNotMatch(
-          source,
-          /stepPlayerMovement\(\{/u
-        );
-      }
-    );
-  }
-);
+test("Environment does not replace movement or collision authority", () => {
+  assert.match(world, /stepPlayerLocomotion\(\{/);
+  assert.match(world, /resolvePlayerCollision\(\{/);
+  assert.match(world, /resolveVelocityAfterCollision\(\{/);
+  assert.doesNotMatch(world, /stepPlayerMovement\(\{/);
+});

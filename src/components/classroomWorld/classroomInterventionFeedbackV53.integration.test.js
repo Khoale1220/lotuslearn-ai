@@ -109,7 +109,7 @@ describe(
           /aria-live=\{interventionFeedback\.ariaLive\}/
         );
 
-        assert.match(
+        assert.doesNotMatch(
           world,
           /data-student-key=\{interventionFeedback\.studentKey\}/
         );

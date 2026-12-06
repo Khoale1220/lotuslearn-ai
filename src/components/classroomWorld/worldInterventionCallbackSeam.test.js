@@ -1,215 +1,253 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import test from "node:test";
+import { readFileSync } from "node:fs";
+import { compileFunction } from "node:vm";
 
-const WORLD_PATH =
-  new URL(
-    "./ClassroomWorld.jsx",
-    import.meta.url
+const worldSource = readFileSync(
+  new URL("./EliteClassroomPreviewWorld.jsx", import.meta.url),
+  "utf8"
+);
+
+const appSource = readFileSync(
+  new URL("../../App.jsx", import.meta.url),
+  "utf8"
+);
+
+const matches = [
+  ...worldSource.matchAll(
+    /^  function applySelectedIntervention\(\) \{\r?\n[\s\S]*?^  \}/gm
+  )
+];
+
+assert.equal(
+  matches.length,
+  1,
+  "One actual teacher action handler required"
+);
+
+const handlerSource = matches[0][0];
+
+function harness(overrides = {}) {
+  const calls = [];
+  const errors = [];
+  const feedback = [];
+  const store = {};
+
+  const student = {
+    studentKey: "student-synthetic",
+    displayLabel: "Synthetic"
+  };
+
+  const refs = {
+    selectedKeyRef: { current: student.studentKey },
+    intelligenceStoreRef: { current: store },
+    submissionRef: { current: false }
+  };
+
+  const context = {
+    selectedStudent: student,
+    pending: false,
+    ...refs,
+    intelligenceStore: store,
+
+    onTeacherIntervention: command =>
+      calls.push(command),
+
+    setInterventionError: error =>
+      errors.push(error),
+
+    setFeedbackTarget: target =>
+      feedback.push(target),
+
+    captureTeacherInterventionFeedbackTargetV53:
+      record => ({ studentKey: record.studentKey }),
+
+    ...overrides
+  };
+
+  const factory = compileFunction(
+    handlerSource + "\nreturn applySelectedIntervention;",
+    Object.keys(context)
   );
 
-const APP_PATH =
-  new URL(
-    "../../App.jsx",
-    import.meta.url
+  return {
+    run: factory(...Object.values(context)),
+    calls,
+    errors,
+    feedback,
+    context
+  };
+}
+
+test("Elite accepts the optional canonical callback prop", () => {
+  assert.match(
+    worldSource,
+    /onTeacherIntervention\s*=\s*null/
+  );
+});
+
+test("One explicit action emits exactly one frozen minimal command", () => {
+  const h = harness();
+
+  h.run();
+
+  assert.equal(h.calls.length, 1);
+
+  assert.deepEqual(h.calls[0], {
+    studentKey: "student-synthetic",
+    actionType: "probe_understanding"
+  });
+
+  assert.ok(Object.isFrozen(h.calls[0]));
+
+  assert.deepEqual(h.feedback, [
+    { studentKey: "student-synthetic" }
+  ]);
+
+  assert.equal(h.context.submissionRef.current, true);
+  assert.deepEqual(h.errors, [""]);
+});
+
+test("No callback or selected student means no side effects", () => {
+  for (const overrides of [
+    { onTeacherIntervention: null },
+    { selectedStudent: null }
+  ]) {
+    const h = harness(overrides);
+
+    h.run();
+
+    assert.deepEqual(h.calls, []);
+    assert.deepEqual(h.errors, []);
+    assert.deepEqual(h.feedback, []);
+    assert.equal(h.context.submissionRef.current, false);
+  }
+});
+
+test("Pending and already-submitted actions cannot emit", () => {
+  for (const overrides of [
+    { pending: true },
+    { submissionRef: { current: true } }
+  ]) {
+    const h = harness(overrides);
+
+    h.run();
+
+    assert.deepEqual(h.calls, []);
+    assert.deepEqual(h.feedback, []);
+  }
+});
+
+test("Stale selection and stale intelligence store cannot emit", () => {
+  for (const overrides of [
+    { selectedKeyRef: { current: "other" } },
+    { intelligenceStoreRef: { current: {} } }
+  ]) {
+    const h = harness(overrides);
+
+    h.run();
+
+    assert.deepEqual(h.calls, []);
+    assert.deepEqual(h.feedback, []);
+    assert.equal(h.context.submissionRef.current, false);
+  }
+});
+
+test("Reentrant and repeated clicks remain single-flight", () => {
+  const commands = [];
+  let h;
+
+  h = harness({
+    onTeacherIntervention(command) {
+      commands.push(command);
+      h.run();
+    }
+  });
+
+  h.run();
+  h.run();
+
+  assert.equal(commands.length, 1);
+  assert.equal(h.feedback.length, 1);
+});
+
+test("Synchronous callback failure clears submission and feedback", () => {
+  const h = harness({
+    onTeacherIntervention() {
+      throw new Error("synthetic");
+    }
+  });
+
+  h.run();
+
+  assert.equal(h.context.submissionRef.current, false);
+  assert.equal(h.feedback.at(-1), null);
+
+  assert.match(
+    h.errors.at(-1),
+    /could not be submitted/i
+  );
+});
+
+test("World does not own command materialization or persistence", () => {
+  assert.doesNotMatch(
+    worldSource,
+    /materializeTeacherIntervention|createTeacherInterventionCommand|teacherInterventionContract|teacherInterventionCommand\.js|persistTeacherInterventionCommand/
+  );
+});
+
+test("Intervention action does not own identity or timestamp generation", () => {
+  assert.doesNotMatch(
+    handlerSource,
+    /randomUUID|Date\.now|new Date\s*\(/
+  );
+});
+
+test("World remains network free and excludes raw student surfaces", () => {
+  assert.doesNotMatch(
+    worldSource,
+    /\bfetch\s*\(|\baxios\b|XMLHttpRequest/
   );
 
-const worldSource =
-  fs.readFileSync(
-    WORLD_PATH,
-    "utf8"
-  );
-
-const appSource =
-  fs.readFileSync(
-    APP_PATH,
-    "utf8"
-  );
-
-test(
-  "CW06 A3.3 world intervention callback seam",
-  async (t) => {
-    await t.test(
-      "accepts the locked callback prop",
-      () => {
-        assert.match(
-          worldSource,
-          /onTeacherIntervention\s*=\s*null/
-        );
-      }
-    );
-
-    await t.test(
-      "defines exactly one internal command seam",
-      () => {
-        const matches =
-          worldSource.match(
-            /const\s+emitTeacherInterventionCommand\s*=/g
-          ) ?? [];
-
-        assert.equal(
-          matches.length,
-          1
-        );
-      }
-    );
-
-    await t.test(
-      "remains inert when the callback is absent",
-      () => {
-        assert.match(
-          worldSource,
-          /typeof\s+onTeacherIntervention\s*!==\s*"function"/
-        );
-
-        assert.match(
-          worldSource,
-          /return null;/
-        );
-      }
-    );
-
-    await t.test(
-      "permits only sanitized intent fields",
-      () => {
-        assert.match(
-          worldSource,
-          /"studentKey"/
-        );
-
-        assert.match(
-          worldSource,
-          /"actionType"/
-        );
-
-        assert.match(
-          worldSource,
-          /"analysisKey"/
-        );
-
-        assert.match(
-          worldSource,
-          /Unsupported world intervention intent field/
-        );
-      }
-    );
-
-    await t.test(
-      "creates an immutable command envelope",
-      () => {
-        assert.match(
-          worldSource,
-          /Object\.freeze\s*\(\s*\{/
-        );
-
-        assert.match(
-          worldSource,
-          /onTeacherIntervention\s*\(\s*command\s*\)/
-        );
-      }
-    );
-
-    await t.test(
-      "does not own command materialization",
-      () => {
-        assert.doesNotMatch(
-          worldSource,
-          /materializeTeacherIntervention/
-        );
-
-        assert.doesNotMatch(
-          worldSource,
-          /createTeacherInterventionCommand/
-        );
-
-        assert.doesNotMatch(
-          worldSource,
-          /teacherInterventionContract/
-        );
-
-        assert.doesNotMatch(
-          worldSource,
-          /teacherInterventionCommand\.js/
-        );
-      }
-    );
-
-    await t.test(
-      "does not own identity or clock generation",
-      () => {
-        assert.doesNotMatch(
-          worldSource,
-          /randomUUID/
-        );
-
-        assert.doesNotMatch(
-          worldSource,
-          /Date\.now/
-        );
-
-        assert.doesNotMatch(
-          worldSource,
-          /new Date\s*\(/
-        );
-      }
-    );
-
-    await t.test(
-      "does not perform network writes",
-      () => {
-        assert.doesNotMatch(
-          worldSource,
-          /\bfetch\s*\(/
-        );
-
-        assert.doesNotMatch(
-          worldSource,
-          /\baxios\b/
-        );
-
-        assert.doesNotMatch(
-          worldSource,
-          /XMLHttpRequest/
-        );
-      }
-    );
-
-    await t.test(
-      "contains no forbidden raw student surface",
-      () => {
-        for (
-          const forbidden of [
-            "rawSubmission",
-            "rawSubmissions",
-            "studentName",
-            "email",
-            "rawAnalysis"
-          ]
-        ) {
-          assert.equal(
-            worldSource.includes(
-              forbidden
-            ),
-            false,
-            `forbidden world surface: ${forbidden}`
-          );
-        }
-      }
-    );
-
-    await t.test(
-      "is connected to the existing App orchestrator",
-      () => {
-        const matches =
-          appSource.match(
-            /onTeacherIntervention=\{handleTeacherIntervention\}/g
-          ) ?? [];
-
-        assert.equal(
-          matches.length,
-          1
-        );
-      }
+  for (const field of [
+    "rawSubmission",
+    "rawSubmissions",
+    "studentName",
+    "email",
+    "rawAnalysis"
+  ]) {
+    assert.equal(
+      worldSource.includes(field),
+      false,
+      field
     );
   }
-);
+});
+
+test("App connects the canonical callback exactly once", () => {
+  assert.doesNotMatch(
+    appSource,
+    /<ClassroomWorld\b/u
+  );
+
+  const elements =
+    appSource.match(
+      /<EliteClassroomPreviewWorld\b[^<>]*?\/>/gu
+    ) ?? [];
+
+  assert.equal(elements.length, 1);
+
+  assert.equal(
+    (elements[0].match(
+      /\bonTeacherIntervention\s*=/gu
+    ) ?? []).length,
+    1
+  );
+
+  assert.equal(
+    (elements[0].match(
+      /onTeacherIntervention=\{handleTeacherIntervention\}/gu
+    ) ?? []).length,
+    1
+  );
+});

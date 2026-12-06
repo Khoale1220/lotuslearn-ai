@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createEliteClassroomHeadphoneMicrodetails } from "./eliteClassroomHeadphoneMicrodetails.js";
 
 function meshBounds(scene, name, instanceIndex = null) {
   const mesh = scene.getObjectByName(name);
@@ -272,6 +273,7 @@ function createEliteClassroomInteriorFidelity({
 
   const ownedMaterials = [];
   const ownedMeshes = [];
+  let headphoneMicrodetails = null;
 
   const dummy = new THREE.Object3D();
 
@@ -299,6 +301,7 @@ function createEliteClassroomInteriorFidelity({
     if (disposed) return;
 
     disposed = true;
+    headphoneMicrodetails?.dispose();
     root.removeFromParent();
 
     for (const mesh of ownedMeshes) mesh.dispose();
@@ -354,6 +357,11 @@ function createEliteClassroomInteriorFidelity({
     }
 
     scene.add(root);
+    headphoneMicrodetails = createEliteClassroomHeadphoneMicrodetails({
+      scene,
+      palette,
+      teacherBounds: teacher
+    });
 
   } catch (error) {
     dispose();

@@ -1,139 +1,296 @@
-import assert from "node:assert/strict";
-import fs from "node:fs";
 import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 
-const source =
-  fs.readFileSync(
-    new URL(
-      "./ClassroomWorld.jsx",
-      import.meta.url
-    ),
+function readSource(name) {
+  return readFileSync(
+    new URL("./" + name, import.meta.url),
     "utf8"
+  ).replace(/\r\n/g, "\n");
+}
+
+const world = readSource("EliteClassroomPreviewWorld.jsx");
+
+function once(token, source = world) {
+  assert.equal(source.split(token).length - 1, 1, token);
+}
+
+function ordered(...tokens) {
+  let previous = -1;
+
+  for (const token of tokens) {
+    const next = world.indexOf(token, previous + 1);
+    assert.ok(next > previous, token);
+    previous = next;
+  }
+}
+
+function count(source, pattern) {
+  return [...source.matchAll(pattern)].length;
+}
+
+function extract(start, end) {
+  const a = world.indexOf(start);
+  const b = world.indexOf(end, a + start.length);
+
+  assert.ok(a >= 0 && b > a, start);
+  return world.slice(a, b);
+}
+
+function locomotion() {
+  ordered(
+    "createThreeCameraMovementInput(keys)",
+    "stepPlayerLocomotion({",
+    "resolvePlayerCollision({",
+    "resolveVelocityAfterCollision({"
   );
 
-test(
-  "CW06 Student Visual V2 runtime ownership",
-  async (t) => {
-    await t.test(
-      "environment and student visual layers follow lighting",
-      () => {
-        const lightingIndex =
-          source.indexOf(
-            "createClassroomLightingV2({"
-          );
+  assert.doesNotMatch(world, /stepPlayerMovement\(\{/);
+}
 
-        const environmentIndex =
-          source.indexOf(
-            "createEnvironmentDetailV2({"
-          );
+function frameEvents(inspecting = false) {
+  const events = [];
 
-        const studentVisualIndex =
-          source.indexOf(
-            "createStudentVisualV2({"
-          );
+  const source = extract(
+    "const tick = () => {",
+    "\n      };"
+  ) + "\n};";
 
-        assert.ok(
-          lightingIndex >= 0
-        );
+  const sandbox = {
+    frame: 0,
 
-        assert.ok(
-          environmentIndex >
-          lightingIndex
-        );
+    frameTimer: {
+      update() { events.push("timer-update"); },
+      getDelta() {
+        events.push("timer-read");
+        return 0.2;
+      }
+    },
 
-        assert.ok(
-          studentVisualIndex >
-          environmentIndex
+    requestAnimationFrame() {
+      events.push("raf");
+      return 1;
+    },
+
+    controls: { isLocked: inspecting },
+
+    selectedKeyRef: {
+      current: inspecting ? "qa" : null
+    },
+
+    velocity: { x: 1, z: 1 },
+
+    cameraRelativeVelocity: {
+      reset() { events.push("reset"); }
+    },
+
+    ocean: {
+      update(dt) { events.push(["ocean", dt]); }
+    },
+
+    exteriorLife: {
+      update(dt) { events.push(["life", dt]); }
+    },
+
+    doorInteraction: {
+      update(dt) {
+        events.push(["door", dt]);
+        return "open";
+      }
+    },
+
+    setDoorStatus(value) {
+      events.push(["door-status", value]);
+    },
+
+    details: {
+      updateShades(dt) {
+        events.push(["shade", dt]);
+      }
+    },
+
+    syncShadePhase() { events.push("shade-phase"); },
+
+    wallClock: {
+      update() { events.push("clock"); }
+    },
+
+    renderer: {
+      render() { events.push("render"); }
+    },
+
+    runtimeDiagnostics: {
+      observeFrame() { events.push("observe"); }
+    },
+
+    scene: {},
+    camera: {}
+  };
+
+  runInNewContext(
+    source + "\ntick();",
+    sandbox,
+    { timeout: 1000 }
+  );
+
+  assert.equal(sandbox.velocity.x, 0);
+  assert.equal(sandbox.velocity.z, 0);
+
+  return events;
+}
+
+function expectedFrame() {
+  return [
+    "raf", "timer-update", "timer-read", "reset",
+    ["ocean", 0.05],
+    ["life", 0.05],
+    ["door", 0.05],
+    ["door-status", "open"],
+    ["shade", 0.05],
+    "shade-phase", "clock", "render", "observe"
+  ];
+}
+
+function keyHarness({
+  door = null,
+  headphones = null,
+  student = null,
+  locked = true,
+  reducedMotion = false
+} = {}) {
+  const calls = [];
+  const keys = new Set(["KeyW"]);
+
+  const selectedKeyRef = { current: null };
+  const controls = {
+    isLocked: locked,
+
+    unlock() {
+      this.isLocked = false;
+      calls.push("unlock");
+    }
+  };
+
+  const source = extract(
+    "const onKeyDown = (e) => {",
+    "\n    };"
+  ) + "\n};";
+
+  const sandbox = {
+    controls,
+    keys,
+    selectedKeyRef,
+    scene: {},
+    camera: {},
+    interactiveMeshes: [],
+    velocity: { x: 1, z: 1 },
+
+    doorInteraction: {
+      toggleFromCamera() {
+        calls.push("door");
+        return door;
+      }
+    },
+
+    headphoneInteraction: {
+      toggleFromCamera() {
+        calls.push("headphones");
+        return headphones;
+      }
+    },
+
+    pickEliteStudent() {
+      calls.push("pick");
+      return student;
+    },
+
+    intelligenceStoreRef: {
+      current: { has: key => key === student }
+    },
+
+    setDoorStatus() {},
+    setHeadphoneStatus() {},
+    setFeedbackTarget() {},
+    setInterventionError() {},
+
+    setSelectedStudentKey(key) {
+      calls.push(key === null ? "dismiss" : "select:" + key);
+    },
+
+    cameraRelativeVelocity: {
+      reset() { calls.push("velocity-reset"); }
+    },
+
+    details: {
+      requestShadeToggle(index, options) {
+        calls.push(
+          "shade:" + index + ":" + options.reducedMotion
         );
       }
-    );
+    },
 
-    await t.test(
-      "student visual synchronization is outside locomotion authority",
-      () => {
-        const deltaIndex =
-          source.indexOf(
-            "timer.getDelta();"
-          );
-
-        const visualTickIndex =
-          source.indexOf(
-            "classroomStudentVisualV2.tick();"
-          );
-
-        const locomotionIndex =
-          source.indexOf(
-            "if (controls.isLocked) {"
-          );
-
-        assert.ok(
-          deltaIndex >= 0
-        );
-
-        assert.ok(
-          visualTickIndex >
-          deltaIndex
-        );
-
-        assert.ok(
-          locomotionIndex >
-          visualTickIndex
-        );
-
-        assert.match(
-          source,
-          /stepPlayerLocomotion\(\{/u
-        );
-
-        assert.doesNotMatch(
-          source,
-          /stepPlayerMovement\(\{/u
-        );
+    runtimeDiagnostics: {
+      recordTransition(event) {
+        calls.push("trace:" + event);
       }
-    );
+    },
 
-    await t.test(
-      "student and detail resources dispose before environment foundation",
-      () => {
-        const studentDispose =
-          source.indexOf(
-            "classroomStudentVisualV2.dispose();"
-          );
+    window: {
+      matchMedia: () => ({ matches: reducedMotion })
+    }
+  };
 
-        const environmentDispose =
-          source.indexOf(
-            "classroomEnvironmentDetailV2.dispose();"
-          );
+  const handler = runInNewContext(
+    source + "\nonKeyDown;",
+    sandbox,
+    { timeout: 1000 }
+  );
 
-        const furnitureDispose =
-          source.indexOf(
-            "classroomFurnitureV2.dispose();"
-          );
+  function press(code, repeat = false) {
+    let prevented = false;
 
-        const rendererDispose =
-          source.indexOf(
-            "renderer.dispose();"
-          );
+    handler({
+      code, repeat,
+      preventDefault() { prevented = true; }
+    });
 
-        assert.ok(
-          studentDispose >= 0
-        );
-
-        assert.ok(
-          environmentDispose >
-          studentDispose
-        );
-
-        assert.ok(
-          furnitureDispose >
-          environmentDispose
-        );
-
-        assert.ok(
-          rendererDispose >
-          furnitureDispose
-        );
-      }
-    );
+    return prevented;
   }
-);
+
+  return {
+    calls, keys, controls, selectedKeyRef, press
+  };
+}
+
+test("Elite student environment ownership", async t => {
+  await t.test("Scene and lighting initialize before roster", () => {
+        ordered(
+          "preview = createEliteClassroomRuntimePreview(",
+          "details = createEliteClassroomVisualDetailsE5(",
+          "new THREE.HemisphereLight(",
+          "new THREE.DirectionalLight(",
+          "scene.add(light);",
+          "studentRoster = createEliteStudentRosterController({"
+        );
+      });
+
+  await t.test("Environment advances while movement is inactive", () => {
+        assert.deepEqual(frameEvents(false), expectedFrame());
+        assert.deepEqual(frameEvents(true), expectedFrame());
+        locomotion();
+      });
+
+  await t.test("Scene teardown clears owners before renderer", () => {
+        ordered(
+          "studentRoster?.dispose();",
+          "preview?.dispose();",
+          "exteriorLife?.dispose();",
+          "ocean?.dispose();",
+          "interiorFidelity?.dispose();",
+          "details?.dispose();",
+          "sky?.dispose();",
+          "renderer?.dispose();"
+        );
+      });
+});

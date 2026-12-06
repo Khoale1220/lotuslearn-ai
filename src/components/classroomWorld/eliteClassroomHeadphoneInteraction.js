@@ -40,6 +40,12 @@ function createEliteClassroomHeadphoneInteraction({
   }
 
   const batches = [];
+  const microdetails = scene.getObjectByName(
+    "elite-retro-headphone-microdetails"
+  );
+  if (microdetails && !microdetails.isGroup) {
+    throw new Error("Invalid headphone microdetail authority");
+  }
 
   // The headphone instances form the final contiguous
   // suffix of the metal and dark detail batches.
@@ -119,6 +125,10 @@ function createEliteClassroomHeadphoneInteraction({
       // Update bounds only during explicit interaction.
       batch.mesh.computeBoundingBox();
       batch.mesh.computeBoundingSphere();
+    }
+
+    if (microdetails) {
+      microdetails.visible = !next;
     }
 
     carried = next;

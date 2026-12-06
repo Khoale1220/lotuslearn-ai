@@ -1,275 +1,370 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 
-const worldSource =
-  fs.readFileSync(
-    new URL(
-      "./ClassroomWorld.jsx",
-      import.meta.url
-    ),
-    "utf8"
-  );
+import {
+  createEliteInputTrace,
+  verifyEliteInputTrace
+} from "./eliteClassroomInputTrace.js";
 
-const v11Source =
-  fs.readFileSync(
-    new URL(
-      "./classroomInteractionAuthorityV11.js",
-      import.meta.url
-    ),
-    "utf8"
-  );
+import {
+  deterministicFingerprint,
+  createClassroomInteractionReplayAuditV12
+} from "./classroomInteractionReplayAuditV12.js";
 
-const v12Source =
-  fs.readFileSync(
-    new URL(
-      "./classroomInteractionReplayAuditV12.js",
-      import.meta.url
-    ),
-    "utf8"
-  );
+const read = name =>
+  readFileSync(new URL(name, import.meta.url), "utf8");
 
-test(
-  "CW06 deterministic replay audit V12 runtime contract",
-  async (t) => {
-    await t.test(
-      "constructs V12 before V11 authority",
-      () => {
-        const v12 =
-          worldSource.indexOf(
-            "const classroomInteractionReplayAuditV12 ="
-          );
+const world = read("./EliteClassroomPreviewWorld.jsx");
+const source = read("./eliteClassroomInputTrace.js");
 
-        const v11 =
-          worldSource.indexOf(
-            "const classroomInteractionAuthorityV11 ="
-          );
+function makeRecorder(t) {
+  const state = {
+    camera: {
+      position: { x: 1, y: 1.65, z: 3 },
+      quaternion: { x: 0, y: 0, z: 0, w: 1 }
+    },
+    keys: new Set(),
+    pointerLocked: true,
+    inspecting: false
+  };
 
-        assert.ok(
-          v12 >=
-          0
-        );
+  const recorder = createEliteInputTrace({
+    readState: () => state
+  });
 
-        assert.ok(
-          v11 >
-          v12
-        );
-      }
+  t.after(() => recorder.dispose());
+
+  return { state, recorder };
+}
+
+function sample(t) {
+  const f = makeRecorder(t);
+
+  f.recorder.record("checkpoint");
+
+  f.state.keys.add("KeyW");
+  f.recorder.record("key-down", "KeyW");
+
+  f.state.camera.position.z = 2.5;
+  f.recorder.record("checkpoint");
+
+  f.state.keys.delete("KeyW");
+  f.recorder.record("key-up", "KeyW");
+
+  return f.recorder.snapshot();
+}
+
+test("Equivalent runtime evidence produces identical traces", t => {
+  assert.deepEqual(sample(t), sample(t));
+});
+
+test("Fingerprint chain independently verifies every event", t => {
+  const snapshot = sample(t);
+
+  let previousFingerprint = "00000000";
+
+  for (const [index, event] of snapshot.events.entries()) {
+    const { fingerprint, ...body } = event;
+
+    assert.equal(body.sequence, index + 1);
+
+    assert.equal(
+      fingerprint,
+      deterministicFingerprint({
+        previousFingerprint,
+        event: body
+      })
     );
 
-    await t.test(
-      "injects V12 as V11 audit observer",
-      () => {
-        assert.match(
-          worldSource,
-          /auditObserver:\s*classroomInteractionReplayAuditV12/u
-        );
-      }
-    );
-
-    await t.test(
-      "records both decisions and activations",
-      () => {
-        assert.match(
-          v11Source,
-          /"recordDecision"/u
-        );
-
-        assert.match(
-          v11Source,
-          /"recordActivation"/u
-        );
-      }
-    );
-
-    await t.test(
-      "does not allow audit exceptions to mutate gameplay",
-      () => {
-        assert.match(
-          v11Source,
-          /catch\s*\(error\)/u
-        );
-
-        assert.match(
-          v11Source,
-          /auditFailureCount/u
-        );
-      }
-    );
-
-    await t.test(
-      "removes runtime UUID fallback from window shade authority",
-      () => {
-        assert.doesNotMatch(
-          v11Source,
-          /object\?\.uuid\s*\?\?/u
-        );
-
-        assert.match(
-          v11Source,
-          /if\s*\(!identity\)/u
-        );
-      }
-    );
-
-    await t.test(
-      "V12 has no wall-clock dependency",
-      () => {
-        assert.doesNotMatch(
-          v12Source,
-          /\bDate\.now\b/u
-        );
-
-        assert.doesNotMatch(
-          v12Source,
-          /\bperformance\.now\b/u
-        );
-
-        assert.doesNotMatch(
-          v12Source,
-          /\bnew Date\b/u
-        );
-      }
-    );
-
-    await t.test(
-      "V12 has no random dependency",
-      () => {
-        assert.doesNotMatch(
-          v12Source,
-          /\bMath\.random\b/u
-        );
-
-        assert.doesNotMatch(
-          v12Source,
-          /\brandomUUID\b/u
-        );
-      }
-    );
-
-    await t.test(
-      "V12 uses a chained deterministic fingerprint",
-      () => {
-        assert.match(
-          v12Source,
-          /previousFingerprint/u
-        );
-
-        assert.match(
-          v12Source,
-          /fnv1a32/u
-        );
-
-        assert.match(
-          v12Source,
-          /stableStringify/u
-        );
-      }
-    );
-
-    await t.test(
-      "V12 detects replay double-fire",
-      () => {
-        assert.match(
-          v12Source,
-          /DOUBLE_FIRE/u
-        );
-      }
-    );
-
-    await t.test(
-      "V12 detects nondeterministic runtime UUID identity",
-      () => {
-        assert.match(
-          v12Source,
-          /NONDETERMINISTIC_RUNTIME_UUID/u
-        );
-      }
-    );
-
-    await t.test(
-      "preserves interaction authority V11",
-      () => {
-        assert.match(
-          worldSource,
-          /createClassroomInteractionAuthorityV11/u
-        );
-
-        assert.match(
-          v11Source,
-          /raycaster\.setFromCamera/u
-        );
-
-        assert.match(
-          v11Source,
-          /stopImmediatePropagation/u
-        );
-      }
-    );
-
-    await t.test(
-      "preserves V10 presentation authority",
-      () => {
-        assert.match(
-          worldSource,
-          /classroomCharacterVisualIntegrationV10/u
-        );
-      }
-    );
-
-    await t.test(
-      "preserves V6 window shades",
-      () => {
-        assert.match(
-          worldSource,
-          /classroomFinalContentV6/u
-        );
-      }
-    );
-
-    await t.test(
-      "preserves Locomotion V2",
-      () => {
-        assert.match(
-          worldSource,
-          /stepPlayerLocomotion\(\{/u
-        );
-
-        assert.match(
-          worldSource,
-          /resolveVelocityAfterCollision\(\{/u
-        );
-
-        assert.doesNotMatch(
-          worldSource,
-          /stepPlayerMovement\(\{/u
-        );
-      }
-    );
-
-    await t.test(
-      "disposes authority before audit",
-      () => {
-        const authorityDispose =
-          worldSource.indexOf(
-            "classroomInteractionAuthorityV11.dispose();"
-          );
-
-        const auditDispose =
-          worldSource.indexOf(
-            "classroomInteractionReplayAuditV12.dispose();"
-          );
-
-        assert.ok(
-          authorityDispose >=
-          0
-        );
-
-        assert.ok(
-          auditDispose >
-          authorityDispose
-        );
-      }
-    );
+    previousFingerprint = fingerprint;
   }
-);
+
+  assert.equal(
+    snapshot.finalFingerprint,
+    previousFingerprint
+  );
+
+  assert.equal(verifyEliteInputTrace(snapshot), true);
+});
+
+test("Camera state is canonicalized to deterministic precision", t => {
+  const a = makeRecorder(t);
+  const b = makeRecorder(t);
+
+  a.state.camera.position.x = 1.12345601;
+  b.state.camera.position.x = 1.12345602;
+
+  a.recorder.record("checkpoint");
+  b.recorder.record("checkpoint");
+
+  assert.deepEqual(
+    a.recorder.snapshot(),
+    b.recorder.snapshot()
+  );
+});
+
+test("Different camera states produce different fingerprints", t => {
+  const a = makeRecorder(t);
+  const b = makeRecorder(t);
+
+  b.state.camera.position.z -= 1;
+
+  a.recorder.record("checkpoint");
+  b.recorder.record("checkpoint");
+
+  assert.notEqual(
+    a.recorder.snapshot().finalFingerprint,
+    b.recorder.snapshot().finalFingerprint
+  );
+});
+
+test("Recorded state is detached from later camera mutation", t => {
+  const { state, recorder } = makeRecorder(t);
+
+  recorder.record("checkpoint");
+
+  const before = recorder.snapshot();
+
+  state.camera.position.x = 99;
+  state.keys.add("KeyW");
+
+  assert.equal(before.events[0].state.camera.position.x, 1);
+  assert.deepEqual(before.events[0].state.activeKeys, []);
+
+  assert.ok(Object.isFrozen(before));
+  assert.ok(Object.isFrozen(before.events));
+  assert.ok(Object.isFrozen(before.events[0]));
+  assert.ok(Object.isFrozen(before.events[0].state));
+  assert.ok(Object.isFrozen(before.events[0].state.camera.position));
+
+  assert.equal(verifyEliteInputTrace(before), true);
+});
+
+test("Unrecomputed mutation invalidates the fingerprint chain", t => {
+  const changed = structuredClone(sample(t));
+
+  changed.events[1].state.activeKeys = ["KeyD"];
+
+  assert.equal(verifyEliteInputTrace(changed), false);
+});
+
+test("Event reordering or removal invalidates the trace", t => {
+  const original = sample(t);
+
+  const reordered = structuredClone(original);
+  reordered.events.reverse();
+
+  assert.equal(verifyEliteInputTrace(reordered), false);
+
+  const removed = structuredClone(original);
+  removed.events.splice(1, 1);
+
+  assert.equal(verifyEliteInputTrace(removed), false);
+});
+
+test("Unrecognized event kinds and key codes are rejected", t => {
+  const { recorder } = makeRecorder(t);
+
+  for (const [kind, code] of [
+    ["unknown-event", null],
+    ["key-down", "KeyX"],
+    ["key-up", "Enter"],
+    ["shade-request", "Digit4"],
+    ["door-interaction", "PRIVATE_SENTINEL"]
+  ]) {
+    assert.equal(recorder.record(kind, code), false);
+  }
+
+  assert.equal(recorder.snapshot().eventCount, 0);
+});
+
+test("Trace state uses an explicit privacy projection", t => {
+  const { state, recorder } = makeRecorder(t);
+
+  state.studentKey = "PRIVATE_SENTINEL";
+  state.rawSubmission = "PRIVATE_SENTINEL";
+  state.camera.privateMetadata = "PRIVATE_SENTINEL";
+
+  state.keys.add("KeyW");
+  state.keys.add("PRIVATE_SENTINEL");
+
+  recorder.record("checkpoint");
+
+  const snapshot = recorder.snapshot();
+
+  assert.deepEqual(
+    Object.keys(snapshot.events[0].state).sort(),
+    [
+      "activeKeys",
+      "camera",
+      "inspecting",
+      "pointerLocked"
+    ]
+  );
+
+  assert.deepEqual(
+    snapshot.events[0].state.activeKeys,
+    ["KeyW"]
+  );
+
+  assert.doesNotMatch(
+    JSON.stringify(snapshot),
+    /PRIVATE_SENTINEL|studentKey|rawSubmission/
+  );
+});
+
+test("Duplicate checkpoints do not suppress explicit actions", t => {
+  const { recorder } = makeRecorder(t);
+
+  assert.equal(recorder.record("checkpoint"), true);
+  assert.equal(recorder.record("checkpoint"), false);
+
+  assert.equal(recorder.record("door-interaction"), true);
+  assert.equal(recorder.record("door-interaction"), true);
+
+  assert.equal(recorder.snapshot().eventCount, 3);
+});
+
+test("Trace reaches bounded capacity without further state reads", t => {
+  const { state } = makeRecorder(t);
+
+  let reads = 0;
+
+  const recorder = createEliteInputTrace({
+    readState() {
+      reads++;
+      return state;
+    }
+  });
+
+  t.after(() => recorder.dispose());
+
+  for (let i = 0; i < 1024; i++) {
+    recorder.record("door-interaction");
+  }
+
+  const snapshot = recorder.snapshot();
+
+  assert.equal(snapshot.eventCount, 512);
+  assert.equal(snapshot.capacityReached, true);
+  assert.equal(reads, 512);
+
+  assert.equal(verifyEliteInputTrace(snapshot), true);
+});
+
+test("Capture failure is isolated and later capture can recover", t => {
+  const { state } = makeRecorder(t);
+
+  let fail = true;
+
+  const recorder = createEliteInputTrace({
+    readState() {
+      if (fail) throw new Error("PRIVATE_SENTINEL");
+      return state;
+    }
+  });
+
+  t.after(() => recorder.dispose());
+
+  assert.equal(recorder.record("checkpoint"), false);
+
+  fail = false;
+
+  assert.equal(recorder.record("checkpoint"), true);
+
+  const snapshot = recorder.snapshot();
+
+  assert.equal(snapshot.captureErrors, 1);
+  assert.equal(snapshot.eventCount, 1);
+  assert.equal(verifyEliteInputTrace(snapshot), true);
+
+  assert.doesNotMatch(
+    JSON.stringify(snapshot),
+    /PRIVATE_SENTINEL/
+  );
+});
+
+test("Disposal is idempotent and does not mutate exported evidence", t => {
+  const { recorder } = makeRecorder(t);
+
+  recorder.record("checkpoint");
+
+  const snapshot = recorder.snapshot();
+
+  recorder.dispose();
+  recorder.dispose();
+
+  assert.equal(recorder.snapshot(), null);
+  assert.equal(recorder.record("checkpoint"), false);
+
+  assert.equal(snapshot.eventCount, 1);
+  assert.equal(verifyEliteInputTrace(snapshot), true);
+});
+
+test("Retained V12 validator still rejects duplicate activation", () => {
+  const audit = createClassroomInteractionReplayAuditV12();
+
+  const candidate = {
+    provider: "window-shade",
+    interactionType: "window-shade",
+    interactionKey: "shade-1"
+  };
+
+  const result = {
+    handled: true,
+    interactionType: "window-shade",
+    interactionKey: "shade-1"
+  };
+
+  audit.recordDecision({
+    pickSequence: 1,
+    candidate
+  });
+
+  for (let i = 0; i < 2; i++) {
+    audit.recordActivation({
+      pickSequence: 1,
+      candidate,
+      result
+    });
+  }
+
+  const validation = audit.verifySelf();
+
+  assert.equal(validation.valid, false);
+
+  assert.ok(
+    validation.issues.some(
+      issue => issue.startsWith("DOUBLE_FIRE:")
+    )
+  );
+
+  audit.dispose();
+});
+
+test("Trace remains passive and does not claim replay execution", t => {
+  const snapshot = sample(t);
+
+  assert.equal(snapshot.replayExecutionSupported, false);
+
+  assert.doesNotMatch(
+    source,
+    /Date\.now|performance\.now|Math\.random|randomUUID/
+  );
+
+  assert.doesNotMatch(
+    source,
+    /addEventListener|requestAnimationFrame|setInterval\(|setTimeout\(/
+  );
+
+  assert.match(
+    world,
+    /runtimeDiagnostics\?\.recordTransition\("door-interaction"\)/
+  );
+
+  assert.match(
+    world,
+    /runtimeDiagnostics\?\.recordTransition\("student-inspect"\)/
+  );
+});

@@ -1,83 +1,138 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import test from "node:test";
+import { readFileSync } from "node:fs";
+import { compileFunction } from "node:vm";
 
-const WORLD_PATH = new URL(
-  "./ClassroomWorld.jsx",
-  import.meta.url,
-);
+const world = readFileSync(
+  new URL("./EliteClassroomPreviewWorld.jsx", import.meta.url),
+  "utf8"
+).replace(/\r\n/g, "\n");
 
-const worldSource = fs.readFileSync(
-  WORLD_PATH,
-  "utf8",
-);
+test("Elite owns pointer-lock and student selection state independently", () => {
+  assert.match(
+    world,
+    /const \[locked, setLocked\] = useState\(false\)/
+  );
 
-test(
-  "CW06 interaction lifecycle acceptance",
-  async (t) => {
-    await t.test(
-      "entry gate has independent ownership",
-      () => {
-        assert.match(
-          worldSource,
-          /const\s+\[hasEntered,\s*setHasEntered\]\s*=\s*useState\(false\)/u,
-        );
+  assert.match(
+    world,
+    /const \[selectedStudentKey, setSelectedStudentKey\] = useState\(null\)/
+  );
 
-        assert.match(
-          worldSource,
-          /\{interactionStateV54\.showEntryGate\s*&&\s*\(/u,
-        );
+  assert.equal(
+    (world.match(/new PointerLockControls\(/g) ?? []).length,
+    1
+  );
+});
 
-        assert.doesNotMatch(
-          worldSource,
-          /\{!isLocked\s*&&\s*\(\s*<div\s+className="cw-world__entry"/u,
-        );
-      },
-    );
+test("Viewport requests pointer lock only outside inspection", () => {
+  assert.match(
+    world,
+    /if \(!selectedKeyRef\.current\) controlsRef\.current\?\.lock\(\)/
+  );
+});
 
-    await t.test(
-      "enter action records entry before requesting pointer lock",
-      () => {
-        assert.match(
-          worldSource,
-          /setInterventionFeedbackTarget\([\s\S]*?null[\s\S]*?\)[\s\S]*?setSelectedStudent\([\s\S]*?null[\s\S]*?\)[\s\S]*?setHasEntered\([\s\S]*?true[\s\S]*?\)[\s\S]*?controlsRef\.current\?\.lock\(\)/u,
-        );
-      },
-    );
+test("Student inspection clears movement before releasing pointer lock", () => {
+  const start = world.indexOf(
+    "if (studentKey && store?.has?.(studentKey))"
+  );
 
-    await t.test(
-      "student inspection intentionally releases pointer lock",
-      () => {
-        assert.match(
-          worldSource,
-          /controls\.unlock\(\);[\s\S]*?keys\.clear\(\);[\s\S]*?setSelectedStudent\(/u,
-        );
-      },
-    );
+  assert.ok(start >= 0);
 
-    await t.test(
-      "world click resumes only outside inspection",
-      () => {
-        assert.match(
-          worldSource,
-          /interactionStateV54[\s\S]*?canAcquirePointerLock[\s\S]*?controlsRef\.current\?\.lock\(\)/u,
-        );
-      },
-    );
+  const end = world.indexOf("controls.unlock();", start);
 
-    await t.test(
-      "teacher trigger uses sanitized command seam",
-      () => {
-        assert.match(
-          worldSource,
-          /emitTeacherInterventionCommand\(\{\s*studentKey:\s*selectedStudent\.studentKey,\s*actionType:\s*"probe_understanding"/u,
-        );
+  assert.ok(end > start);
 
-        assert.doesNotMatch(
-          worldSource,
-          /onClick=\{\(\)\s*=>\s*onTeacherIntervention\(/u,
-        );
-      },
-    );
-  },
-);
+  const branch = world.slice(start, end);
+
+  for (const value of [
+    "selectedKeyRef.current = studentKey;",
+    "setSelectedStudentKey(studentKey);",
+    "keys.clear();",
+    "velocity = { x: 0, z: 0 };",
+    "cameraRelativeVelocity.reset();"
+  ]) {
+    assert.ok(branch.includes(value), value);
+  }
+});
+
+test("Actual close handler clears selection, feedback and local error", () => {
+  const matches = [
+    ...world.matchAll(
+      /^  function closeStudentHud\(\) \{[\s\S]*?^  \}/gm
+    )
+  ];
+
+  assert.equal(matches.length, 1);
+
+  const selectedKeyRef = { current: "synthetic-a" };
+  const calls = [];
+
+  const context = {
+    selectedKeyRef,
+    setSelectedStudentKey: value =>
+      calls.push(["student", value]),
+    setFeedbackTarget: value =>
+      calls.push(["feedback", value]),
+    setInterventionError: value =>
+      calls.push(["error", value])
+  };
+
+  const close = compileFunction(
+    matches[0][0] + "\nreturn closeStudentHud;",
+    Object.keys(context)
+  )(...Object.values(context));
+
+  close();
+
+  assert.equal(selectedKeyRef.current, null);
+
+  assert.deepEqual(calls, [
+    ["student", null],
+    ["feedback", null],
+    ["error", ""]
+  ]);
+
+  assert.doesNotMatch(matches[0][0], /\.lock\(/);
+});
+
+test("Escape dismisses inspection and clears pressed keys", () => {
+  const start = world.indexOf(
+    'if (e.code === "Escape" && selectedKeyRef.current)'
+  );
+
+  assert.ok(start >= 0);
+
+  const end = world.indexOf("return;", start);
+
+  assert.ok(end > start);
+
+  const branch = world.slice(start, end);
+
+  for (const value of [
+    "selectedKeyRef.current = null;",
+    "setSelectedStudentKey(null);",
+    "setFeedbackTarget(null);",
+    'setInterventionError("");',
+    "keys.clear();"
+  ]) {
+    assert.ok(branch.includes(value), value);
+  }
+});
+
+test("Explicit intervention uses the retained guarded callback seam", () => {
+  assert.match(
+    world,
+    /onClick=\{applySelectedIntervention\}/
+  );
+
+  assert.match(
+    world,
+    /onTeacherIntervention\(Object\.freeze\(\{\s*studentKey: selectedStudent\.studentKey,\s*actionType: "probe_understanding"\s*\}\)\)/
+  );
+
+  assert.doesNotMatch(
+    world,
+    /onClick=\{\(\)\s*=>\s*onTeacherIntervention\(/
+  );
+});

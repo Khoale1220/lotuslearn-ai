@@ -1,191 +1,216 @@
+import test from "node:test";
 import assert from "node:assert/strict";
-
-import {
-  describe,
-  it
-} from "node:test";
-
 import * as THREE from "three";
 
 import {
-  CLASSROOM_OCEAN_SKY_WORLD_V15_PROFILE,
-  createClassroomOceanSkyWorldV15
-} from "./classroomOceanSkyWorldV15.js";
+  ELITE_OCEAN_SURFACE_V1,
+  createEliteClassroomOceanSurfaceV1
+} from "./eliteClassroomOceanSurfaceV1.js";
 
-describe(
-  "CW06 ocean sky world V15",
-  () => {
-    it(
-      "locks VGA pixel-art profile",
-      () => {
-        const profile =
-          CLASSROOM_OCEAN_SKY_WORLD_V15_PROFILE;
+import {
+  ELITE_SKY_PROFILE,
+  createEliteClassroomSkyEnvironmentV1
+} from "./eliteClassroomSkyEnvironmentV1.js";
 
-        assert.equal(
-          profile.artDirection,
-          "HIGH_DETAIL_1990S_VGA_PIXEL_ART"
-        );
+function fixture(t, mode = "retro") {
+  const scene = new THREE.Scene();
 
-        assert.equal(
-          profile.oceanTextureWidth,
-          64
-        );
+  const previous = {
+    background: new THREE.Color(0x123456),
+    fog: new THREE.Fog(0x333333, 2, 80),
+    environment: new THREE.Texture(),
+    environmentIntensity: 0.43
+  };
 
-        assert.equal(
-          profile.waveGlintCount,
-          48
-        );
-      }
-    );
+  Object.assign(scene, previous);
 
-    it(
-      "constructs living ocean and sky",
-      () => {
-        const scene =
-          new THREE.Scene();
+  let sky;
+  let ocean;
 
-        const system =
-          createClassroomOceanSkyWorldV15({
-            scene
-          });
+  t.after(() => {
+    ocean?.dispose();
+    sky?.dispose();
+    previous.environment.dispose();
+  });
 
-        assert.ok(
-          scene.getObjectByName(
-            "cw15-ocean-sky-world"
-          )
-        );
+  sky = createEliteClassroomSkyEnvironmentV1({
+    scene,
+    mode
+  });
 
-        assert.ok(
-          scene.getObjectByName(
-            "cw15-living-ocean"
-          )
-        );
+  ocean = createEliteClassroomOceanSurfaceV1({
+    scene,
+    mode
+  });
 
-        assert.ok(
-          scene.getObjectByName(
-            "cw15-vga-sky"
-          )
-        );
+  return { scene, previous, sky, ocean };
+}
 
-        assert.ok(
-          scene.getObjectByName(
-            "cw15-wave-glints"
-          )
-        );
+test("Retro ocean preserves the current reduced geometry budget", t => {
+  const retro = fixture(t);
+  const hd = fixture(t, "hd");
 
-        system.dispose();
-      }
-    );
+  const a = retro.ocean.mesh.geometry;
+  const b = hd.ocean.mesh.geometry;
 
-    it(
-      "uses nearest-filtered repeating ocean texture",
-      () => {
-        const scene =
-          new THREE.Scene();
+  assert.equal(a.attributes.position.count, 1681);
+  assert.equal(b.attributes.position.count, 6561);
 
-        const system =
-          createClassroomOceanSkyWorldV15({
-            scene
-          });
+  assert.equal(a.index.count / 3, 3200);
+  assert.equal(b.index.count / 3, 12800);
 
-        const ocean =
-          scene.getObjectByName(
-            "cw15-living-ocean"
-          );
+  assert.equal(a.index.count / b.index.count, 0.25);
 
-        assert.equal(
-          ocean.material.map.magFilter,
-          THREE.NearestFilter
-        );
+  assert.equal(ELITE_OCEAN_SURFACE_V1.size, 320);
 
-        assert.equal(
-          ocean.material.map.minFilter,
-          THREE.NearestFilter
-        );
+  assert.deepEqual(
+    retro.ocean.mesh.position.toArray(),
+    hd.ocean.mesh.position.toArray()
+  );
 
-        assert.equal(
-          ocean.material.map.wrapS,
-          THREE.RepeatWrapping
-        );
+  assert.equal(retro.ocean.mesh.position.y, 0.23);
+});
 
-        assert.equal(
-          ocean.material.map.generateMipmaps,
-          false
-        );
+test("Actual sky and ocean use one shared sky environment and one ocean mesh", t => {
+  const { scene, sky, ocean } = fixture(t);
 
-        system.dispose();
-      }
-    );
+  assert.equal(
+    scene.getObjectByName("elite-preview-exterior-ocean"),
+    ocean.mesh
+  );
 
-    it(
-      "animates ocean deterministically from timestamp",
-      () => {
-        const scene =
-          new THREE.Scene();
+  assert.deepEqual(scene.children, [ocean.mesh]);
 
-        const camera =
-          new THREE.PerspectiveCamera();
+  assert.equal(scene.background, sky.texture);
+  assert.equal(scene.environment, sky.texture);
 
-        const system =
-          createClassroomOceanSkyWorldV15({
-            scene
-          });
+  assert.equal(sky.texture.image.width, 512);
+  assert.equal(sky.texture.image.height, 256);
 
-        const ocean =
-          scene.getObjectByName(
-            "cw15-living-ocean"
-          );
+  assert.equal(scene.fog.near, ELITE_SKY_PROFILE.fogNear);
+  assert.equal(scene.fog.far, ELITE_SKY_PROFILE.fogFar);
 
-        system.tick({
-          timestamp: 1000,
-          camera
-        });
+  assert.equal(
+    scene.environmentIntensity,
+    ELITE_SKY_PROFILE.environmentIntensity
+  );
+});
 
-        const firstOffset =
-          ocean.material.map.offset.x;
+test("Ocean uses the current repeating normal map and physical occlusion", t => {
+  const { ocean } = fixture(t);
 
-        system.tick({
-          timestamp: 2000,
-          camera
-        });
+  const texture = ocean.normalMap;
+  const material = ocean.mesh.material;
 
-        const secondOffset =
-          ocean.material.map.offset.x;
+  assert.equal(material.normalMap, texture);
+  assert.equal(material.isMeshPhysicalMaterial, true);
 
-        assert.notEqual(
-          firstOffset,
-          secondOffset
-        );
+  assert.equal(texture.image.width, 128);
+  assert.equal(texture.image.height, 128);
 
-        system.dispose();
-      }
-    );
+  assert.equal(texture.wrapS, THREE.RepeatWrapping);
+  assert.equal(texture.wrapT, THREE.RepeatWrapping);
 
-    it(
-      "removes world resources from scene on dispose",
-      () => {
-        const scene =
-          new THREE.Scene();
+  assert.equal(texture.magFilter, THREE.LinearFilter);
+  assert.equal(texture.minFilter, THREE.LinearMipmapLinearFilter);
+  assert.equal(texture.generateMipmaps, true);
 
-        const system =
-          createClassroomOceanSkyWorldV15({
-            scene
-          });
+  assert.deepEqual(texture.repeat.toArray(), [40, 40]);
 
-        system.dispose();
+  assert.equal(material.depthTest, true);
+  assert.equal(material.depthWrite, true);
+  assert.equal(material.transparent, false);
 
-        assert.equal(
-          scene.getObjectByName(
-            "cw15-ocean-sky-world"
-          ),
-          undefined
-        );
+  assert.equal(ocean.mesh.castShadow, false);
+  assert.equal(ocean.mesh.receiveShadow, false);
+  assert.equal(ocean.mesh.userData.interactionExcluded, true);
+});
 
-        assert.equal(
-          system.getSnapshot().disposed,
-          true
-        );
-      }
-    );
+test("Ocean animation and texture generation remain deterministic", t => {
+  const a = fixture(t);
+  const b = fixture(t);
+
+  assert.deepEqual(
+    a.ocean.normalMap.image.data,
+    b.ocean.normalMap.image.data
+  );
+
+  assert.deepEqual(
+    a.sky.texture.image.data,
+    b.sky.texture.image.data
+  );
+
+  const initial = a.ocean.normalMap.offset.toArray();
+
+  for (const dt of [0.016, 0.033, 0, 0.05, 0.025]) {
+    a.ocean.update(dt);
+    b.ocean.update(dt);
   }
-);
+
+  // A long frame is clamped to the same simulation delta.
+  a.ocean.update(0.8);
+  b.ocean.update(0.05);
+
+  assert.deepEqual(
+    a.ocean.normalMap.offset.toArray(),
+    b.ocean.normalMap.offset.toArray()
+  );
+
+  assert.notDeepEqual(
+    a.ocean.normalMap.offset.toArray(),
+    initial
+  );
+
+  const beforeInvalid = a.ocean.normalMap.offset.toArray();
+
+  for (const invalid of [-1, NaN, Infinity]) {
+    assert.throws(() => a.ocean.update(invalid), RangeError);
+  }
+
+  assert.deepEqual(
+    a.ocean.normalMap.offset.toArray(),
+    beforeInvalid
+  );
+});
+
+test("Owned ocean and sky resources dispose exactly once and restore scene state", t => {
+  const { scene, previous, sky, ocean } = fixture(t);
+
+  const resources = [
+    sky.texture,
+    ocean.normalMap,
+    ocean.mesh.geometry,
+    ocean.mesh.material
+  ];
+
+  const counts = new Map();
+
+  for (const resource of resources) {
+    counts.set(resource, 0);
+
+    resource.addEventListener("dispose", () => {
+      counts.set(resource, counts.get(resource) + 1);
+    });
+  }
+
+  ocean.dispose();
+  ocean.dispose();
+
+  sky.dispose();
+  sky.dispose();
+
+  for (const count of counts.values()) {
+    assert.equal(count, 1);
+  }
+
+  assert.equal(scene.children.length, 0);
+
+  for (const key of Object.keys(previous)) {
+    assert.equal(scene[key], previous[key], key);
+  }
+
+  assert.equal(ocean.getSnapshot().disposed, true);
+  assert.equal(sky.getSnapshot().disposed, true);
+
+  assert.doesNotThrow(() => ocean.update(0.05));
+});

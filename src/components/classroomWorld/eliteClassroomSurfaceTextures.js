@@ -154,6 +154,66 @@ function makeTexture({
   return texture;
 }
 
+function makeMicroNormalTexture({
+  name, seed, repeatX = 1, repeatY = 1
+}) {
+  // CW-HF03A: deterministic tangent-space micro normals.
+  // No base-color, geometry, light or animation changes.
+  const width = 64;
+  const height = 64;
+  const data = new Uint8Array(width * height * 4);
+
+  const sample = (x, y) =>
+    (noise(
+      (x + width) % width,
+      (y + height) % height,
+      seed
+    ) % 17) - 8;
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const sx = (
+        sample(x - 1, y) - sample(x + 1, y)
+      ) * 0.012;
+
+      const sy = (
+        sample(x, y - 1) - sample(x, y + 1)
+      ) * 0.012;
+
+      const inv = 1 / Math.hypot(sx, sy, 1);
+      const offset = (y * width + x) * 4;
+
+      data[offset] =
+        Math.round((sx * inv * 0.5 + 0.5) * 255);
+      data[offset + 1] =
+        Math.round((sy * inv * 0.5 + 0.5) * 255);
+      data[offset + 2] =
+        Math.round((inv * 0.5 + 0.5) * 255);
+      data[offset + 3] = 255;
+    }
+  }
+
+  const texture = new THREE.DataTexture(
+    data,
+    width,
+    height,
+    THREE.RGBAFormat,
+    THREE.UnsignedByteType
+  );
+
+  texture.name = name;
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.NearestMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(repeatX, repeatY);
+  texture.needsUpdate = true;
+
+  return texture;
+}
+
 function createEliteSurfaceTextures(mode = "hd") {
   if (mode !== "hd" && mode !== "retro") {
     throw new RangeError("Unsupported Elite surface texture mode");
@@ -172,8 +232,30 @@ function createEliteSurfaceTextures(mode = "hd") {
   let deskTop = null;
   let board = null;
   let noticeboard = null;
+  let wallNormal = null;
+  let floorNormal = null;
+  let deskTopNormal = null;
 
   try {
+    wallNormal = makeMicroNormalTexture({
+      name: "elite-wall-micro-normal",
+      seed: 719, repeatX: 2, repeatY: 2
+    });
+    owned.push(wallNormal);
+
+    floorNormal = makeMicroNormalTexture({
+      name: "elite-floor-micro-normal",
+      seed: 811,
+      repeatX: room.width / 0.6,
+      repeatY: room.depth / 0.6
+    });
+    owned.push(floorNormal);
+
+    deskTopNormal = makeMicroNormalTexture({
+      name: "elite-desk-micro-normal",
+      seed: 907
+    });
+    owned.push(deskTopNormal);
     if (mode === "retro") {
       floor = create({
         name: "elite-retro-floor-tile",
@@ -215,7 +297,9 @@ function createEliteSurfaceTextures(mode = "hd") {
     deskTop,
     board,
     noticeboard,
-
+    wallNormal,
+    floorNormal,
+    deskTopNormal,
     dispose() {
       if (disposed) return;
 

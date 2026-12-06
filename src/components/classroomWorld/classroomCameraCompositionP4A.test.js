@@ -1,87 +1,87 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
+import { readFileSync } from "node:fs";
 
-const source =
-  fs.readFileSync(
-    new URL(
-      "./ClassroomWorld.jsx",
-      import.meta.url
-    ),
-    "utf8"
+const world = readFileSync(
+  new URL("./EliteClassroomPreviewWorld.jsx", import.meta.url),
+  "utf8"
+).replace(/\r\n/g, "\n");
+
+function once(seam) {
+  assert.equal(world.split(seam).length - 1, 1, seam);
+}
+
+function ordered(...seams) {
+  let previous = -1;
+
+  for (const seam of seams) {
+    const index = world.indexOf(seam, previous + 1);
+    assert.ok(index > previous, seam);
+    previous = index;
+  }
+}
+
+import * as THREE from "three";
+import { runInNewContext } from "node:vm";
+
+test("Elite camera preserves its current projection and player height", () => {
+  const source = world.match(
+    /const camera = new THREE\.PerspectiveCamera\([^\n]+\);\n\s*camera\.position\.set\([^\n]+\);\n\s*camera\.lookAt\([^\n]+\);/
   );
 
-test(
-  "P4A narrows classroom vertical FOV without changing player height",
-  () => {
-    assert.match(
-      source,
-      /const CLASSROOM_CAMERA_VERTICAL_FOV = 56;/u
-    );
+  assert.ok(source, "Actual camera initialization required");
 
-    assert.match(
-      source,
-      /const PLAYER_HEIGHT = 1\.65;/u
-    );
+  const camera = runInNewContext(
+    source[0] + "\ncamera;",
+    { THREE },
+    { timeout: 1000 }
+  );
 
-    assert.match(
-      source,
-      /new THREE\.PerspectiveCamera\(\s*CLASSROOM_CAMERA_VERTICAL_FOV,\s*16 \/ 9,\s*0\.1,\s*50\s*\)/u
-    );
+  assert.equal(camera.fov, 60);
+  assert.equal(camera.aspect, 16 / 9);
+  assert.equal(camera.near, 0.1);
+  assert.equal(camera.far, 250);
+  assert.equal(camera.position.y, 1.65);
 
-    assert.doesNotMatch(
-      source,
-      /new THREE\.PerspectiveCamera\(62,/u
-    );
-  }
-);
+  assert.match(
+    world,
+    /camera\.position\.set\(\s*resolvedPosition\.x,\s*1\.65,\s*resolvedPosition\.z\s*\)/
+  );
+});
 
-test(
-  "P4A delegates pitch limits to PointerLockControls",
-  () => {
-    assert.match(
-      source,
-      /const CLASSROOM_CAMERA_MIN_POLAR_ANGLE = Math\.PI \/ 3;/u
-    );
+test("PointerLockControls preserves current pitch limits", () => {
+  assert.match(
+    world,
+    /new PointerLockControls\(\s*camera,\s*renderer\.domElement\s*\)/
+  );
 
-    assert.match(
-      source,
-      /const CLASSROOM_CAMERA_MAX_POLAR_ANGLE =\s*\(7 \* Math\.PI\) \/ 9;/u
-    );
+  assert.match(
+    world,
+    /controls\.minPolarAngle = Math\.PI \/ 3;/
+  );
 
-    assert.match(
-      source,
-      /controls\.minPolarAngle =\s*CLASSROOM_CAMERA_MIN_POLAR_ANGLE;/u
-    );
+  assert.match(
+    world,
+    /controls\.maxPolarAngle = 7 \* Math\.PI \/ 9;/
+  );
+});
 
-    assert.match(
-      source,
-      /controls\.maxPolarAngle =\s*CLASSROOM_CAMERA_MAX_POLAR_ANGLE;/u
-    );
-  }
-);
+test("Movement remains camera-relative and collision-authoritative", () => {
+  ordered(
+    "controls.getDirection(direction);",
+    "direction.y = 0;",
+    "direction.normalize();",
+    "const yaw = Math.atan2(-direction.x, -direction.z);",
+    "stepPlayerLocomotion({",
+    "resolvePlayerCollision({",
+    "resolveVelocityAfterCollision({"
+  );
 
-test(
-  "P4A preserves yaw-driven locomotion authority",
-  () => {
-    assert.match(
-      source,
-      /yaw:\s*movementYaw/u
-    );
+  assert.match(
+    world,
+    /input: movementInput,\s*yaw,\s*deltaSeconds: dt/
+  );
 
-    assert.match(
-      source,
-      /new PointerLockControls\(camera, renderer\.domElement\)/u
-    );
-
-    assert.doesNotMatch(
-      source,
-      /controls\.moveForward\(/u
-    );
-
-    assert.doesNotMatch(
-      source,
-      /controls\.moveRight\(/u
-    );
-  }
-);
+  assert.doesNotMatch(world, /controls\.moveForward\(/);
+  assert.doesNotMatch(world, /controls\.moveRight\(/);
+});

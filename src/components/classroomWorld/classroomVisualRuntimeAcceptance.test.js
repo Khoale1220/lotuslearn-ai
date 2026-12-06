@@ -1,128 +1,276 @@
-import assert from "node:assert/strict";
-import fs from "node:fs";
 import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import * as THREE from "three";
 
-const worldSource =
-  fs.readFileSync(
-    new URL(
-      "./ClassroomWorld.jsx",
-      import.meta.url
-    ),
+import {
+  getEliteRenderProfile,
+  getEliteRetroRenderSize,
+  getElitePreviewRenderSize
+} from "./eliteClassroomRenderBudgetE4.js";
+
+import {
+  getEliteClassroomPalette
+} from "./eliteClassroomVisualPalette.js";
+
+import {
+  createEliteClassroomRuntimePreview
+} from "./eliteClassroomRuntimePreview.js";
+
+import {
+  createEliteClassroomVisualDetailsE5
+} from "./eliteClassroomVisualDetailsE5.js";
+
+import {
+  createEliteClassroomSkyEnvironmentV1
+} from "./eliteClassroomSkyEnvironmentV1.js";
+
+import {
+  createEliteClassroomOceanSurfaceV1
+} from "./eliteClassroomOceanSurfaceV1.js";
+
+function source(name) {
+  return readFileSync(
+    new URL("./" + name, import.meta.url),
     "utf8"
+  ).replace(/\r\n/g, "\n");
+}
+
+const world = source("EliteClassroomPreviewWorld.jsx");
+
+function once(token) {
+  assert.equal(world.split(token).length - 1, 1, token);
+}
+
+function ordered(...tokens) {
+  let index = -1;
+
+  for (const token of tokens) {
+    const next = world.indexOf(token, index + 1);
+    assert.ok(next > index, token);
+    index = next;
+  }
+}
+
+function region(startToken, endToken, includeEnd = false) {
+  const start = world.indexOf(startToken);
+  const end = world.indexOf(endToken, start + startToken.length);
+
+  assert.ok(start >= 0 && end > start, startToken);
+
+  return world.slice(
+    start,
+    includeEnd ? end + endToken.length : end
+  );
+}
+
+function lightRig(t, mode = "retro", scene = new THREE.Scene()) {
+  const palette = getEliteClassroomPalette(mode);
+
+  const code = region(
+    "light = new THREE.Group();",
+    "scene.add(light);",
+    true
   );
 
-const architectureSource =
-  fs.readFileSync(
-    new URL(
-      "./classroomArchitectureV2.js",
-      import.meta.url
-    ),
-    "utf8"
+  const light = runInNewContext(
+    "let light;\n" + code + "\nlight;",
+    { THREE, palette, scene },
+    { timeout: 1000 }
   );
 
-test(
-  "CW06 32-bit visual runtime ownership",
-  async (t) => {
-    await t.test(
-      "ClassroomWorld delegates visual ownership",
-      () => {
-        assert.match(
-          worldSource,
-          /createClassroomVisualSystem/u
-        );
+  const hemi = light.children.find(x => x.isHemisphereLight);
+  const sun = light.children.find(x => x.isDirectionalLight);
 
-        assert.match(
-          worldSource,
-          /createClassroomArchitectureV2/u
-        );
+  assert.ok(hemi && sun);
 
-        const mountIndex =
-          worldSource.indexOf(
-            "appendChild(renderer.domElement)"
-          );
+  t.after(() => {
+    if (light.parent) {
+      sun.shadow.dispose();
+      light.removeFromParent();
+    }
+  });
 
-        const visualIndex =
-          worldSource.indexOf(
-            "createClassroomVisualSystem({"
-          );
+  return { scene, palette, light, hemi, sun };
+}
 
-        const architectureIndex =
-          worldSource.indexOf(
-            "createClassroomArchitectureV2({"
-          );
+function disposeActualLight(s) {
+  const code = world.match(
+    /if \(light\) \{\s*light\.traverse\(\(object\) => \{[\s\S]*?scene\.remove\(light\);\s*\}/
+  );
 
-        assert.ok(
-          mountIndex >= 0
-        );
+  assert.ok(code, "Actual light teardown required");
 
-        assert.ok(
-          visualIndex > mountIndex
-        );
+  runInNewContext(
+    code[0],
+    { light: s.light, scene: s.scene },
+    { timeout: 1000 }
+  );
+}
 
-        assert.ok(
-          architectureIndex >
-          visualIndex
-        );
-      }
-    );
+function rendererSettings(mode = "retro") {
+  const palette = getEliteClassroomPalette(mode);
+  const renderer = {
+    shadowMap: {},
+    setPixelRatio(value) {
+      this.pixelRatio = value;
+    }
+  };
 
-    await t.test(
-      "visual resources dispose before renderer teardown",
-      () => {
-        const architectureDispose =
-          worldSource.indexOf(
-            "classroomArchitectureV2.dispose();"
-          );
+  const code = region(
+    "renderer.setPixelRatio(1);",
+    "Object.assign(renderer.domElement.style"
+  );
 
-        const visualDispose =
-          worldSource.indexOf(
-            "classroomVisualSystem.dispose();"
-          );
+  runInNewContext(
+    code,
+    { renderer, THREE, palette },
+    { timeout: 1000 }
+  );
 
-        const rendererDispose =
-          worldSource.indexOf(
-            "renderer.dispose();"
-          );
+  return renderer;
+}
 
-        assert.ok(
-          architectureDispose >= 0
-        );
+function roomFixture(t, mode = "retro") {
+  const scene = new THREE.Scene();
+  const palette = getEliteClassroomPalette(mode);
 
-        assert.ok(
-          visualDispose >
-          architectureDispose
-        );
+  let room, details;
 
-        assert.ok(
-          rendererDispose >
-          visualDispose
-        );
-      }
-    );
+  t.after(() => {
+    details?.dispose();
+    room?.dispose();
+  });
 
-    await t.test(
-      "outside view uses pixel-preserving texture sampling",
-      () => {
-        assert.match(
-          architectureSource,
-          /new THREE\.CanvasTexture/u
-        );
+  room = createEliteClassroomRuntimePreview({ scene, palette });
+  details = createEliteClassroomVisualDetailsE5({ scene, palette });
 
-        assert.match(
-          architectureSource,
-          /THREE\.NearestFilter/u
-        );
+  return { scene, palette, room, details };
+}
 
-        assert.match(
-          architectureSource,
-          /generateMipmaps\s*=\s*false/u
-        );
+function skyFixture(t, mode = "retro", scene = new THREE.Scene()) {
+  const sky = createEliteClassroomSkyEnvironmentV1({
+    scene, mode
+  });
 
-        assert.match(
-          architectureSource,
-          /THREE\.SRGBColorSpace/u
-        );
-      }
+  t.after(() => sky.dispose());
+
+  return { scene, sky };
+}
+
+function mesh(s, name) {
+  const result = s.scene.getObjectByName(name);
+  assert.ok(result?.isMesh, name);
+  return result;
+}
+
+const visualOwners = [
+  "eliteClassroomRuntimePreview.js",
+  "eliteClassroomWallShell.js",
+  "eliteClassroomFurnitureV1.js",
+  "eliteClassroomVisualDetailsE5.js",
+  "eliteClassroomInteriorFidelity.js",
+  "eliteClassroomOceanSurfaceV1.js",
+  "eliteClassroomExteriorLife.js"
+];
+
+function noRendererWrites() {
+  for (const name of visualOwners) {
+    assert.doesNotMatch(
+      source(name),
+      /renderer\.(?:shadowMap|toneMapping|outputColorSpace)/
     );
   }
-);
+}
+
+function noAdditionalLightRig() {
+  for (const name of visualOwners) {
+    assert.doesNotMatch(
+      source(name),
+      /new THREE\.(?:Hemisphere|Directional|Point|Spot|Ambient)Light\(/
+    );
+  }
+}
+
+function checkProfiles() {
+  const retro = getEliteRenderProfile("");
+  const hd = getEliteRenderProfile("?cwEliteRender=hd");
+
+  assert.equal(retro.id, "retro");
+  assert.equal(retro.antialias, false);
+  assert.equal(retro.imageRendering, "pixelated");
+
+  assert.equal(hd.id, "hd");
+  assert.equal(hd.antialias, true);
+  assert.equal(hd.imageRendering, "auto");
+
+  assert.deepEqual(
+    getEliteRetroRenderSize(1920, 1080),
+    { width: 640, height: 360 }
+  );
+
+  assert.deepEqual(
+    getElitePreviewRenderSize(1920, 1080),
+    { width: 1280, height: 720 }
+  );
+}
+
+function checkLocomotion() {
+  ordered(
+    "createThreeCameraMovementInput(keys)",
+    "stepPlayerLocomotion({",
+    "resolvePlayerCollision({",
+    "resolveVelocityAfterCollision({"
+  );
+
+  assert.doesNotMatch(world, /stepPlayerMovement\(\{/);
+}
+
+test("Elite visual runtime acceptance", async t => {
+  await t.test("Canonical visual owners initialize before the frame loop", () => {
+    ordered(
+      "host.appendChild(renderer.domElement);",
+      "preview = createEliteClassroomRuntimePreview(",
+      "sky = createEliteClassroomSkyEnvironmentV1(",
+      "details = createEliteClassroomVisualDetailsE5(",
+      "const tick = () => {"
+    );
+  });
+
+  await t.test("Owned visual resources release before renderer teardown", () => {
+    ordered(
+      "preview?.dispose();",
+      "exteriorLife?.dispose();",
+      "ocean?.dispose();",
+      "interiorFidelity?.dispose();",
+      "details?.dispose();",
+      "sky?.dispose();",
+      "renderer?.dispose();"
+    );
+  });
+
+  await t.test("Exterior sampling follows current texture-specific contracts", st => {
+    const { scene, sky } = skyFixture(st);
+
+    const ocean = createEliteClassroomOceanSurfaceV1({
+      scene,
+      mode: "retro"
+    });
+
+    st.after(() => ocean.dispose());
+
+    assert.equal(sky.texture.colorSpace, THREE.SRGBColorSpace);
+    assert.equal(sky.texture.minFilter, THREE.LinearFilter);
+    assert.equal(sky.texture.magFilter, THREE.LinearFilter);
+    assert.equal(sky.texture.generateMipmaps, false);
+
+    const normal = ocean.mesh.material.normalMap;
+
+    assert.ok(normal?.isTexture);
+    assert.equal(normal.colorSpace, THREE.NoColorSpace);
+    assert.equal(normal.wrapS, THREE.RepeatWrapping);
+    assert.equal(normal.wrapT, THREE.RepeatWrapping);
+    assert.equal(normal.generateMipmaps, true);
+  });
+});

@@ -8,10 +8,6 @@ import {
 import * as THREE from "three";
 
 import {
-  getExteriorDepthConfig
-} from "./classroomExteriorDepthV2.js";
-
-import {
   resolveStudentTargetFromObject
 } from "./classroomInteractionFeedbackV2.js";
 
@@ -23,46 +19,6 @@ import {
 describe(
   "CW06 final classroom polish",
   () => {
-    it(
-      "defines three deterministic parallax layers",
-      () => {
-        const config =
-          getExteriorDepthConfig();
-
-        assert.equal(
-          config.layers.length,
-          3
-        );
-
-        assert.deepEqual(
-          config.layers.map(
-            (layer) =>
-              layer.name
-          ),
-
-          [
-            "mountains",
-            "campus",
-            "foliage"
-          ]
-        );
-
-        assert.ok(
-          config.layers[0]
-            .parallax <
-          config.layers[1]
-            .parallax
-        );
-
-        assert.ok(
-          config.layers[1]
-            .parallax <
-          config.layers[2]
-            .parallax
-        );
-      }
-    );
-
     it(
       "resolves student interaction targets through descendants",
       () => {

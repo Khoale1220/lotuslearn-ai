@@ -1,95 +1,269 @@
-﻿import assert from "node:assert/strict";
-import fs from "node:fs";
 import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import * as THREE from "three";
 
-function readSource(
-  name
-) {
-  return fs.readFileSync(
-    new URL(
-      `./${name}`,
-      import.meta.url
-    ),
+import {
+  getEliteRenderProfile,
+  getEliteRetroRenderSize,
+  getElitePreviewRenderSize
+} from "./eliteClassroomRenderBudgetE4.js";
+
+import {
+  getEliteClassroomPalette
+} from "./eliteClassroomVisualPalette.js";
+
+import {
+  createEliteClassroomRuntimePreview
+} from "./eliteClassroomRuntimePreview.js";
+
+import {
+  createEliteClassroomVisualDetailsE5
+} from "./eliteClassroomVisualDetailsE5.js";
+
+import {
+  createEliteClassroomSkyEnvironmentV1
+} from "./eliteClassroomSkyEnvironmentV1.js";
+
+import {
+  createEliteClassroomOceanSurfaceV1
+} from "./eliteClassroomOceanSurfaceV1.js";
+
+function source(name) {
+  return readFileSync(
+    new URL("./" + name, import.meta.url),
     "utf8"
+  ).replace(/\r\n/g, "\n");
+}
+
+const world = source("EliteClassroomPreviewWorld.jsx");
+
+function once(token) {
+  assert.equal(world.split(token).length - 1, 1, token);
+}
+
+function ordered(...tokens) {
+  let index = -1;
+
+  for (const token of tokens) {
+    const next = world.indexOf(token, index + 1);
+    assert.ok(next > index, token);
+    index = next;
+  }
+}
+
+function region(startToken, endToken, includeEnd = false) {
+  const start = world.indexOf(startToken);
+  const end = world.indexOf(endToken, start + startToken.length);
+
+  assert.ok(start >= 0 && end > start, startToken);
+
+  return world.slice(
+    start,
+    includeEnd ? end + endToken.length : end
   );
 }
 
-const v24Source =
-  readSource(
-    "classroomReferenceWorldArtV24.js"
+function lightRig(t, mode = "retro", scene = new THREE.Scene()) {
+  const palette = getEliteClassroomPalette(mode);
+
+  const code = region(
+    "light = new THREE.Group();",
+    "scene.add(light);",
+    true
   );
 
-const v35Source =
-  readSource(
-    "classroomDepthAtmospherePixelLightingV35.js"
+  const light = runInNewContext(
+    "let light;\n" + code + "\nlight;",
+    { THREE, palette, scene },
+    { timeout: 1000 }
   );
 
-test(
-  "CW08.3C-E V35 owns runtime light appearance",
-  () => {
-    assert.match(
-      v35Source,
-      /hemisphereLight\.intensity\s*=/u
-    );
+  const hemi = light.children.find(x => x.isHemisphereLight);
+  const sun = light.children.find(x => x.isDirectionalLight);
 
-    assert.match(
-      v35Source,
-      /directionalLight\.intensity\s*=/u
-    );
+  assert.ok(hemi && sun);
 
-    assert.match(
-      v35Source,
-      /hemisphereLight\.color\.setHex\s*\(/u
-    );
+  t.after(() => {
+    if (light.parent) {
+      sun.shadow.dispose();
+      light.removeFromParent();
+    }
+  });
 
-    assert.match(
-      v35Source,
-      /directionalLight\.color\.setHex\s*\(/u
+  return { scene, palette, light, hemi, sun };
+}
+
+function disposeActualLight(s) {
+  const code = world.match(
+    /if \(light\) \{\s*light\.traverse\(\(object\) => \{[\s\S]*?scene\.remove\(light\);\s*\}/
+  );
+
+  assert.ok(code, "Actual light teardown required");
+
+  runInNewContext(
+    code[0],
+    { light: s.light, scene: s.scene },
+    { timeout: 1000 }
+  );
+}
+
+function rendererSettings(mode = "retro") {
+  const palette = getEliteClassroomPalette(mode);
+  const renderer = {
+    shadowMap: {},
+    setPixelRatio(value) {
+      this.pixelRatio = value;
+    }
+  };
+
+  const code = region(
+    "renderer.setPixelRatio(1);",
+    "Object.assign(renderer.domElement.style"
+  );
+
+  runInNewContext(
+    code,
+    { renderer, THREE, palette },
+    { timeout: 1000 }
+  );
+
+  return renderer;
+}
+
+function roomFixture(t, mode = "retro") {
+  const scene = new THREE.Scene();
+  const palette = getEliteClassroomPalette(mode);
+
+  let room, details;
+
+  t.after(() => {
+    details?.dispose();
+    room?.dispose();
+  });
+
+  room = createEliteClassroomRuntimePreview({ scene, palette });
+  details = createEliteClassroomVisualDetailsE5({ scene, palette });
+
+  return { scene, palette, room, details };
+}
+
+function skyFixture(t, mode = "retro", scene = new THREE.Scene()) {
+  const sky = createEliteClassroomSkyEnvironmentV1({
+    scene, mode
+  });
+
+  t.after(() => sky.dispose());
+
+  return { scene, sky };
+}
+
+function mesh(s, name) {
+  const result = s.scene.getObjectByName(name);
+  assert.ok(result?.isMesh, name);
+  return result;
+}
+
+const visualOwners = [
+  "eliteClassroomRuntimePreview.js",
+  "eliteClassroomWallShell.js",
+  "eliteClassroomFurnitureV1.js",
+  "eliteClassroomVisualDetailsE5.js",
+  "eliteClassroomInteriorFidelity.js",
+  "eliteClassroomOceanSurfaceV1.js",
+  "eliteClassroomExteriorLife.js"
+];
+
+function noRendererWrites() {
+  for (const name of visualOwners) {
+    assert.doesNotMatch(
+      source(name),
+      /renderer\.(?:shadowMap|toneMapping|outputColorSpace)/
     );
   }
-);
+}
 
-test(
-  "CW08.3C-E V24 does not restore light appearance it does not own",
-  () => {
+function noAdditionalLightRig() {
+  for (const name of visualOwners) {
     assert.doesNotMatch(
-      v24Source,
-      /state\.object\.intensity\s*=/u
-    );
-
-    assert.doesNotMatch(
-      v24Source,
-      /state\.object\.color\.copy\s*\(/u
-    );
-
-    assert.doesNotMatch(
-      v24Source,
-      /state\.object\.groundColor\.copy\s*\(/u
+      source(name),
+      /new THREE\.(?:Hemisphere|Directional|Point|Spot|Ambient)Light\(/
     );
   }
-);
+}
 
-test(
-  "CW08.3C-E V24 remains free of direct canonical light appearance writes",
-  () => {
-    assert.doesNotMatch(
-      v24Source,
-      /hemisphereLight\.intensity\s*=/u
-    );
+function checkProfiles() {
+  const retro = getEliteRenderProfile("");
+  const hd = getEliteRenderProfile("?cwEliteRender=hd");
 
-    assert.doesNotMatch(
-      v24Source,
-      /directionalLight\.intensity\s*=/u
-    );
+  assert.equal(retro.id, "retro");
+  assert.equal(retro.antialias, false);
+  assert.equal(retro.imageRendering, "pixelated");
 
-    assert.doesNotMatch(
-      v24Source,
-      /hemisphereLight\.color\.setHex\s*\(/u
-    );
+  assert.equal(hd.id, "hd");
+  assert.equal(hd.antialias, true);
+  assert.equal(hd.imageRendering, "auto");
 
-    assert.doesNotMatch(
-      v24Source,
-      /directionalLight\.color\.setHex\s*\(/u
-    );
-  }
-);
+  assert.deepEqual(
+    getEliteRetroRenderSize(1920, 1080),
+    { width: 640, height: 360 }
+  );
+
+  assert.deepEqual(
+    getElitePreviewRenderSize(1920, 1080),
+    { width: 1280, height: 720 }
+  );
+}
+
+function checkLocomotion() {
+  ordered(
+    "createThreeCameraMovementInput(keys)",
+    "stepPlayerLocomotion({",
+    "resolvePlayerCollision({",
+    "resolveVelocityAfterCollision({"
+  );
+
+  assert.doesNotMatch(world, /stepPlayerMovement\(\{/);
+}
+
+test("Actual light teardown removes the rig and disposes its shadow", t => {
+  const s = lightRig(t);
+
+  let disposals = 0;
+  const original = s.sun.shadow.dispose.bind(s.sun.shadow);
+
+  s.sun.shadow.dispose = () => {
+    disposals++;
+    original();
+  };
+
+  disposeActualLight(s);
+
+  assert.equal(disposals, 1);
+  assert.equal(s.light.parent, null);
+  assert.equal(s.scene.children.length, 0);
+});
+
+test("Visual resource cleanup does not dispose the independent light rig", t => {
+  const room = roomFixture(t);
+  const s = lightRig(t, "retro", room.scene);
+
+  const color = s.hemi.color.clone();
+  const intensity = s.sun.intensity;
+
+  room.details.dispose();
+  room.room.dispose();
+
+  assert.equal(s.light.parent, room.scene);
+  assert.ok(s.hemi.color.equals(color));
+  assert.equal(s.sun.intensity, intensity);
+});
+
+test("Light cleanup remains between frame cancellation and renderer disposal", () => {
+  ordered(
+    "cancelAnimationFrame(frame);",
+    "scene.remove(light);",
+    "renderer?.dispose();"
+  );
+});

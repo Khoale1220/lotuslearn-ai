@@ -16,7 +16,8 @@ const WALL_NAMES = Object.freeze([
 function createEliteClassroomWallShell({
   scene,
   spec = ELITE_CLASSROOM_GEOMETRY,
-  palette = getEliteClassroomPalette()
+  palette = getEliteClassroomPalette(),
+  surfaceTextures = null
 } = {}) {
   if (!scene || scene.isScene !== true) {
     throw new TypeError("THREE.Scene required");
@@ -27,6 +28,8 @@ function createEliteClassroomWallShell({
 
   const material = new THREE.MeshStandardMaterial({
     color: palette.colors.wall,
+    normalMap: surfaceTextures?.wallNormal ?? null,
+    normalScale: new THREE.Vector2(0.065, 0.065),
     roughness: 0.94,
     metalness: 0
   });

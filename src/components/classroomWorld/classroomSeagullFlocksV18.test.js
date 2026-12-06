@@ -1,310 +1,223 @@
-import assert from "node:assert/strict";
 import test from "node:test";
+import assert from "node:assert/strict";
 import * as THREE from "three";
 
 import {
-  CLASSROOM_SEAGULL_FLOCKS_V18_PROFILE,
-  createClassroomSeagullFlocksV18
-} from "./classroomSeagullFlocksV18.js";
+  createEliteClassroomOceanSurfaceV1
+} from "./eliteClassroomOceanSurfaceV1.js";
 
-function createFixture() {
-  const scene =
-    new THREE.Scene();
+import {
+  createEliteClassroomExteriorLife
+} from "./eliteClassroomExteriorLife.js";
 
-  const camera =
-    new THREE.PerspectiveCamera(
-      70,
-      16 / 9,
-      0.1,
-      80
-    );
+import {
+  getEliteClassroomPalette
+} from "./eliteClassroomVisualPalette.js";
 
-  const oceanWorld = {
-    getSnapshot() {
-      return Object.freeze({
-        id:
-          "test-ocean-world"
-      });
-    }
-  };
+function fixture(t) {
+  const scene = new THREE.Scene();
+  const palette = getEliteClassroomPalette("retro");
 
-  return {
+  const ocean = createEliteClassroomOceanSurfaceV1({
     scene,
-    camera,
-    oceanWorld
-  };
-}
+    mode: "retro"
+  });
 
-function compact(
-  snapshot
-) {
-  return snapshot.birds.map(
-    (bird) => ({
-      birdIndex:
-        bird.birdIndex,
+  let life;
 
-      flockId:
-        bird.flockId,
+  t.after(() => {
+    life?.dispose();
+    ocean.dispose();
+  });
 
-      frameIndex:
-        bird.frameIndex,
+  life = createEliteClassroomExteriorLife({
+    scene,
+    palette,
+    ocean
+  });
 
-      x:
-        Number(
-          bird.x.toFixed(8)
-        ),
-
-      y:
-        Number(
-          bird.y.toFixed(8)
-        ),
-
-      z:
-        Number(
-          bird.z.toFixed(8)
-        ),
-
-      rotation:
-        Number(
-          bird.rotation.toFixed(8)
-        )
-    })
+  const ships = life.root.getObjectByName(
+    "elite-retro-cargo-ships"
   );
+
+  const birds = life.root.getObjectByName(
+    "elite-retro-seabirds"
+  );
+
+  assert.ok(ships);
+  assert.ok(birds);
+
+  return { scene, palette, ocean, life, ships, birds };
 }
 
-test(
-  "V18 creates three depth-layered flocks and fifteen birds",
-  () => {
-    const fixture =
-      createFixture();
+function matrices(mesh) {
+  return Array.from(mesh.instanceMatrix.array);
+}
 
-    const system =
-      createClassroomSeagullFlocksV18({
-        ...fixture,
-        documentObject: null
-      });
+function matrixAt(mesh, index) {
+  const matrix = new THREE.Matrix4();
+  mesh.getMatrixAt(index, matrix);
+  return matrix;
+}
 
-    const snapshot =
-      system.getSnapshot();
+function assertOceanBounds(mesh, ocean) {
+  const { nearEdgeX, size } = ocean.getSnapshot();
 
-    assert.equal(
-      snapshot.flockCount,
-      3
-    );
+  for (let i = 0; i < mesh.count; i++) {
+    const box = mesh.geometry.boundingBox
+      .clone()
+      .applyMatrix4(matrixAt(mesh, i));
 
-    assert.equal(
-      snapshot.birdCount,
-      15
-    );
-
-    assert.equal(
-      snapshot.visualOnly,
-      true
-    );
-
-    assert.equal(
-      snapshot.deterministic,
-      true
-    );
-
-    assert.equal(
-      CLASSROOM_SEAGULL_FLOCKS_V18_PROFILE
-        .interactionAuthorityMutations,
-      0
-    );
-
-    system.dispose();
+    assert.ok(mesh.boundingBox.containsBox(box));
+    assert.ok(box.max.x < nearEdgeX);
+    assert.ok(box.min.x > nearEdgeX - size);
+    assert.ok(box.min.z > -size / 2);
+    assert.ok(box.max.z < size / 2);
   }
-);
+}
 
-test(
-  "V18 deterministic timelines reproduce identical bird positions",
-  () => {
-    const fixtureA =
-      createFixture();
+test("Elite preserves six seabirds in a single instanced mesh", t => {
+  const { life, birds, ships, ocean } = fixture(t);
 
-    const fixtureB =
-      createFixture();
+  assert.equal(life.getSnapshot().birds, 6);
+  assert.equal(birds.count, 6);
+  assert.equal(birds.isInstancedMesh, true);
 
-    const systemA =
-      createClassroomSeagullFlocksV18({
-        ...fixtureA,
-        documentObject: null
-      });
+  assert.equal(
+    birds.geometry.index.count / 3 * birds.count,
+    216
+  );
 
-    const systemB =
-      createClassroomSeagullFlocksV18({
-        ...fixtureB,
-        documentObject: null
-      });
+  assert.equal(birds.material, ships.material);
+  assert.equal(life.getSnapshot().triangleCount, 684);
 
-    const sequence = [
-      0.016,
-      0.016,
-      0.033,
-      0.050,
-      0.025,
-      0.016,
-      0.041
-    ];
+  for (let i = 0; i < birds.count; i++) {
+    const position = new THREE.Vector3()
+      .setFromMatrixPosition(matrixAt(birds, i));
 
-    for (
-      const deltaSeconds
-      of sequence
-    ) {
-      systemA.tick({
-        deltaSeconds
-      });
+    assert.ok(position.y > ocean.mesh.position.y + 2);
+  }
+});
 
-      systemB.tick({
-        deltaSeconds
-      });
+test("Equivalent seabird timelines reproduce identical transforms", t => {
+  const a = fixture(t);
+  const b = fixture(t);
+
+  assert.deepEqual(
+    matrices(a.birds),
+    matrices(b.birds)
+  );
+
+  for (const dt of [0.016, 0.033, 0.05, 0.041, 0.025]) {
+    a.life.update(dt);
+    b.life.update(dt);
+  }
+
+  assert.deepEqual(
+    matrices(a.birds),
+    matrices(b.birds)
+  );
+
+  assert.deepEqual(
+    a.life.getSnapshot(),
+    b.life.getSnapshot()
+  );
+});
+
+test("Bird meshes remain bounded exterior objects without student identity", t => {
+  const { life, ocean, birds } = fixture(t);
+
+  assert.equal(birds.userData.interactionExcluded, true);
+  assert.equal(birds.userData.studentKey, undefined);
+  assert.equal(birds.castShadow, false);
+  assert.equal(birds.receiveShadow, false);
+
+  assert.equal(birds.material.depthTest, true);
+  assert.equal(birds.material.depthWrite, true);
+
+  for (let step = 0; step < 400; step++) {
+    life.update(0.05);
+
+    if (step % 20 === 0) {
+      assertOceanBounds(birds, ocean);
     }
-
-    assert.deepEqual(
-      compact(
-        systemA.getSnapshot()
-      ),
-      compact(
-        systemB.getSnapshot()
-      )
-    );
-
-    systemA.dispose();
-    systemB.dispose();
   }
-);
+});
 
-test(
-  "V18 birds are excluded from interaction raycasting",
-  () => {
-    const fixture =
-      createFixture();
+test("Bird flight advances position and orientation without rebuilding geometry", t => {
+  const { life, birds } = fixture(t);
 
-    const system =
-      createClassroomSeagullFlocksV18({
-        ...fixture,
-        documentObject: null
-      });
+  const geometry = birds.geometry;
+  const material = birds.material;
 
-    const bird =
-      fixture.scene.getObjectByName(
-        "cw06-v18-seagull-0"
-      );
+  const initial = matrixAt(birds, 0);
 
-    assert.ok(bird);
+  const positionBefore = new THREE.Vector3()
+    .setFromMatrixPosition(initial);
 
-    assert.equal(
-      bird.userData
-        .visualOnly,
-      true
-    );
+  const rotationBefore = new THREE.Quaternion()
+    .setFromRotationMatrix(initial);
 
-    assert.equal(
-      bird.userData
-        .interactionExcluded,
-      true
-    );
-
-    const hits = [];
-
-    bird.raycast(
-      new THREE.Raycaster(),
-      hits
-    );
-
-    assert.equal(
-      hits.length,
-      0
-    );
-
-    system.dispose();
+  for (let i = 0; i < 12; i++) {
+    life.update(0.05);
   }
-);
 
-test(
-  "V18 wing animation advances through deterministic frames",
-  () => {
-    const fixture =
-      createFixture();
+  const current = matrixAt(birds, 0);
 
-    const system =
-      createClassroomSeagullFlocksV18({
-        ...fixture,
-        documentObject: null
-      });
+  const positionAfter = new THREE.Vector3()
+    .setFromMatrixPosition(current);
 
-    const before =
-      system.getSnapshot()
-        .birds[0]
-        .frameIndex;
+  const rotationAfter = new THREE.Quaternion()
+    .setFromRotationMatrix(current);
 
-    for (
-      let index = 0;
-      index < 12;
-      index += 1
-    ) {
-      system.tick({
-        deltaSeconds: 0.05
-      });
-    }
+  assert.ok(
+    positionBefore.distanceTo(positionAfter) > 0.01
+  );
 
-    const after =
-      system.getSnapshot()
-        .birds[0]
-        .frameIndex;
+  assert.ok(
+    rotationBefore.angleTo(rotationAfter) > 0.01
+  );
 
-    assert.ok(
-      Number.isInteger(
-        before
-      )
-    );
+  assert.equal(birds.geometry, geometry);
+  assert.equal(birds.material, material);
+});
 
-    assert.ok(
-      Number.isInteger(
-        after
-      )
-    );
+test("Exterior remount restores deterministic birds with independent resources", t => {
+  const { scene, palette, ocean, life, birds } = fixture(t);
 
-    assert.ok(
-      after >= 0 &&
-      after <= 2
-    );
+  const initial = matrices(birds);
+  const previousGeometry = birds.geometry;
 
-    system.dispose();
-  }
-);
+  life.update(0.05);
+  life.dispose();
 
-test(
-  "V18 dispose removes all visual bird objects",
-  () => {
-    const fixture =
-      createFixture();
+  assert.equal(life.getSnapshot().birds, 0);
 
-    const system =
-      createClassroomSeagullFlocksV18({
-        ...fixture,
-        documentObject: null
-      });
+  assert.equal(
+    scene.getObjectByName("elite-retro-seabirds"),
+    undefined
+  );
 
-    assert.equal(
-      fixture.scene.children.filter(
-        (object) =>
-          object.userData
-            ?.cw06SeagullV18
-      ).length,
-      15
-    );
+  const next = createEliteClassroomExteriorLife({
+    scene,
+    palette,
+    ocean
+  });
 
-    system.dispose();
+  t.after(() => next.dispose());
 
-    assert.equal(
-      fixture.scene.children.filter(
-        (object) =>
-          object.userData
-            ?.cw06SeagullV18
-      ).length,
-      0
-    );
-  }
-);
+  const nextBirds = next.root.getObjectByName(
+    "elite-retro-seabirds"
+  );
+
+  assert.ok(nextBirds);
+  assert.equal(next.getSnapshot().birds, 6);
+
+  assert.notEqual(nextBirds.geometry, previousGeometry);
+  assert.deepEqual(matrices(nextBirds), initial);
+
+  next.dispose();
+
+  assert.equal(next.root.parent, null);
+  assert.equal(ocean.mesh.parent, scene);
+});

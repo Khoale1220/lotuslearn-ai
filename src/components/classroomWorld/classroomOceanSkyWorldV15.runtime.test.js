@@ -1,113 +1,72 @@
+import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
-import fs from "node:fs";
+const world = readFileSync(
+  new URL("./EliteClassroomPreviewWorld.jsx", import.meta.url), "utf8"
+);
 
-import {
-  describe,
-  it
-} from "node:test";
+function ordered(...seams) {
+  let previous = -1;
 
-const source =
-  fs.readFileSync(
-    new URL(
-      "./ClassroomWorld.jsx",
-      import.meta.url
-    ),
-    "utf8"
+  for (const seam of seams) {
+    assert.equal(world.split(seam).length - 1, 1, seam);
+
+    const next = world.indexOf(seam);
+
+    assert.ok(next > previous, seam);
+    previous = next;
+  }
+}
+
+test("Ocean and sky use the canonical render profile", () => {
+  ordered(
+    "const camera = new THREE.PerspectiveCamera(",
+    "const palette = getEliteClassroomPalette(renderProfile.id);",
+    "sky = createEliteClassroomSkyEnvironmentV1({ scene, mode: palette.id });",
+    "ocean = createEliteClassroomOceanSurfaceV1({ scene, mode: palette.id });",
+    "exteriorLife = createEliteClassroomExteriorLife({ scene, palette, ocean });"
+  );
+});
+
+test("Ocean and exterior life update once before rendering", () => {
+  ordered(
+    "ocean?.update(dt);",
+    "exteriorLife?.update(dt);",
+    "renderer.render(scene, camera);",
+    "runtimeDiagnostics?.observeFrame();"
+  );
+});
+
+test("Exterior life releases its resources before ocean and sky", () => {
+  ordered(
+    "cancelAnimationFrame(frame);",
+    "exteriorLife?.dispose();",
+    "ocean?.dispose();",
+    "sky?.dispose();",
+    "renderer?.dispose();"
+  );
+});
+
+test("Canonical locomotion and collision remain authoritative", () => {
+  assert.match(world, /stepPlayerLocomotion\(\{/);
+  assert.match(world, /resolvePlayerCollision\(\{/);
+  assert.match(world, /resolveVelocityAfterCollision\(\{/);
+});
+
+test("Environment preserves current interaction and diagnostic seams", () => {
+  assert.equal(
+    (world.match(/window\.addEventListener\("keydown"/g) ?? []).length,
+    1
   );
 
-describe(
-  "CW06 ocean sky V15 runtime integration",
-  () => {
-    it(
-      "constructs the visual world after camera creation",
-      () => {
-        const camera =
-          source.indexOf(
-            "scene.add(camera);"
-          );
+  assert.match(world, /pickEliteStudent\(\{/);
+  assert.match(world, /createEliteClassroomRuntimeDiagnostics\(\{/);
+  assert.match(world, /recordTransition\("student-inspect"\)/);
+  assert.match(world, /get\("cwTrace"\) === "1"/);
 
-        const ocean =
-          source.indexOf(
-            "createClassroomOceanSkyWorldV15({"
-          );
-
-        assert.ok(
-          camera >= 0
-        );
-
-        assert.ok(
-          ocean > camera
-        );
-      }
-    );
-
-    it(
-      "ticks ocean world before rendering",
-      () => {
-        const tick =
-          source.indexOf(
-            "classroomOceanSkyWorldV15.tick({"
-          );
-
-        const render =
-          source.indexOf(
-            "renderer.render(scene, camera);"
-          );
-
-        assert.ok(
-          tick >= 0
-        );
-
-        assert.ok(
-          render > tick
-        );
-      }
-    );
-
-    it(
-      "owns an explicit teardown path",
-      () => {
-        assert.match(
-          source,
-          /classroomOceanSkyWorldV15\.dispose\(\);/u
-        );
-      }
-    );
-
-    it(
-      "preserves canonical locomotion",
-      () => {
-        assert.match(
-          source,
-          /stepPlayerLocomotion\(\{/u
-        );
-
-        assert.match(
-          source,
-          /resolveVelocityAfterCollision\(\{/u
-        );
-      }
-    );
-
-    it(
-      "preserves interaction and replay authorities",
-      () => {
-        assert.match(
-          source,
-          /classroomInteractionAuthorityV11/u
-        );
-
-        assert.match(
-          source,
-          /classroomInteractionReplayAuditV12/u
-        );
-
-        assert.match(
-          source,
-          /classroomInputStateTimelineV13/u
-        );
-      }
-    );
-  }
-);
+  assert.doesNotMatch(
+    world,
+    /createClassroomOceanSkyWorldV15\(/
+  );
+});

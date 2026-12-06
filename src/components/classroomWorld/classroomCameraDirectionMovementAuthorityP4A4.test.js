@@ -1,87 +1,95 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import test from "node:test";
+import { readFileSync } from "node:fs";
+import { compileFunction } from "node:vm";
+import { createThreeCameraMovementInput } from "./threeCameraInputBridge.js";
+import { stepPlayerLocomotion } from "./playerLocomotion.js";
 
-const source =
-  fs.readFileSync(
-    new URL(
-      "./ClassroomWorld.jsx",
-      import.meta.url
-    ),
-    "utf8"
+const source = readFileSync(
+  new URL("./EliteClassroomPreviewWorld.jsx", import.meta.url), "utf8"
+);
+
+const start = source.indexOf("controls.getDirection(direction);");
+const end = source.indexOf("const movementInput =", start);
+
+assert.ok(start >= 0 && end > start);
+
+const yawFor = compileFunction(
+  source.slice(start, end) + "\nreturn yaw;",
+  ["controls", "direction"]
+);
+
+function yawFrom(x, y, z) {
+  const direction = {
+    x, y, z,
+
+    lengthSq() {
+      return this.x ** 2 + this.y ** 2 + this.z ** 2;
+    },
+
+    set(a, b, c) {
+      Object.assign(this, { x: a, y: b, z: c });
+    },
+
+    normalize() {
+      const n = Math.sqrt(this.lengthSq());
+      this.set(this.x / n, this.y / n, this.z / n);
+    }
+  };
+
+  return yawFor({ getDirection() {} }, direction);
+}
+
+test("Movement yaw comes from horizontal camera direction", () => {
+  for (const [x, z] of [[0,-1], [1,0], [0,1], [-1,0]]) {
+    const yaw = yawFrom(x, 0.6, z);
+
+    assert.ok(Math.abs(-Math.sin(yaw) - x) < 1e-9);
+    assert.ok(Math.abs(-Math.cos(yaw) - z) < 1e-9);
+  }
+});
+
+test("Vertical camera direction uses finite forward fallback", () => {
+  assert.equal(Math.abs(yawFrom(0, 1, 0)), 0);
+});
+
+test("WASD stays camera-relative at four cardinal headings", () => {
+  for (const [x, z] of [[0,-1], [1,0], [0,1], [-1,0]]) {
+    for (const [key, ex, ez] of [
+      ["KeyW", x, z],
+      ["KeyS", -x, -z],
+      ["KeyD", -z, x],
+      ["KeyA", z, -x]
+    ]) {
+      const result = stepPlayerLocomotion({
+        position: { x: 0, z: 0 },
+        velocity: { x: 0, z: 0 },
+        input: createThreeCameraMovementInput(new Set([key])),
+        yaw: yawFrom(x, 0.6, z),
+        deltaSeconds: 0.05
+      });
+
+      const v = result.velocity;
+
+      assert.ok(v.x * ex + v.z * ez > 0, key);
+      assert.ok(Math.abs(v.x * ez - v.z * ex) < 1e-9, key);
+    }
+  }
+});
+
+test("Production uses camera-relative velocity and not Euler yaw", () => {
+  assert.match(
+    source,
+    /velocity: cameraRelativeVelocity\.prepare\(\{\s*velocity,\s*input: movementInput,\s*yaw\s*\}\)/
   );
 
-test(
-  "P4A4 derives movement authority from actual camera direction",
-  () => {
-    assert.match(
-      source,
-      /CW08_P4A4_CAMERA_DIRECTION_MOVEMENT_AUTHORITY/
-    );
+  assert.match(
+    source,
+    /input: movementInput,\s*yaw,\s*deltaSeconds: dt/
+  );
 
-    assert.match(
-      source,
-      /const movementForward = new THREE\.Vector3\(\)/
-    );
-
-    assert.match(
-      source,
-      /controls\.getDirection\(\s*movementForward\s*\)/
-    );
-
-    assert.match(
-      source,
-      /movementForward\.y\s*=\s*0/
-    );
-
-    assert.match(
-      source,
-      /movementForward\.normalize\(\)/
-    );
-
-    assert.match(
-      source,
-      /Math\.atan2\(\s*-movementForward\.x,\s*-movementForward\.z\s*\)/
-    );
-
-    assert.match(
-      source,
-      /yaw:\s*movementYaw/
-    );
-
-    assert.doesNotMatch(
-      source,
-      /yaw:\s*camera\.rotation\.y/
-    );
-  }
-);
-
-test(
-  "P4A4 preserves camera/FOV composition work",
-  () => {
-    assert.match(
-      source,
-      /const CLASSROOM_CAMERA_VERTICAL_FOV = 56;/
-    );
-
-    assert.match(
-      source,
-      /new THREE\.PerspectiveCamera\(\s*CLASSROOM_CAMERA_VERTICAL_FOV,/
-    );
-
-    assert.match(
-      source,
-      /PLAYER_HEIGHT/
-    );
-
-    assert.match(
-      source,
-      /createThreeCameraMovementInput/
-    );
-
-    assert.match(
-      source,
-      /stepPlayerLocomotion/
-    );
-  }
-);
+  assert.doesNotMatch(
+    source,
+    /yaw:\s*camera\.rotation\.y/
+  );
+});

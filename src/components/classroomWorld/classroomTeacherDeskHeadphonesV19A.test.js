@@ -1,248 +1,319 @@
-import assert from "node:assert/strict";
 import test from "node:test";
+import assert from "node:assert/strict";
 import * as THREE from "three";
 
 import {
-  CLASSROOM_TEACHER_DESK_HEADPHONES_V19A_PROFILE,
-  createClassroomTeacherDeskHeadphonesV19A
-} from "./classroomTeacherDeskHeadphonesV19A.js";
+  createEliteClassroomRuntimePreview
+} from "./eliteClassroomRuntimePreview.js";
 
-function createDeskFixture() {
-  const scene =
-    new THREE.Scene();
+import {
+  createEliteClassroomVisualDetailsE5
+} from "./eliteClassroomVisualDetailsE5.js";
 
-  const desk =
-    new THREE.Mesh(
-      new THREE.BoxGeometry(
-        2,
-        0.78,
-        0.9
-      ),
-      new THREE.MeshBasicMaterial()
-    );
+import {
+  createEliteClassroomInteriorFidelity
+} from "./eliteClassroomInteriorFidelity.js";
 
-  desk.name =
-    "teacher-desk";
+import {
+  getEliteClassroomPalette
+} from "./eliteClassroomVisualPalette.js";
 
-  desk.position.set(
-    2,
-    0.39,
-    -3
+function fixture(t) {
+  const scene = new THREE.Scene();
+  const palette = getEliteClassroomPalette("retro");
+
+  const cleanup = [];
+
+  t.after(() => {
+    for (const dispose of cleanup.reverse()) {
+      dispose();
+    }
+  });
+
+  const runtime = createEliteClassroomRuntimePreview({
+    scene, palette
+  });
+
+  cleanup.push(() => runtime.dispose());
+
+  const details = createEliteClassroomVisualDetailsE5({
+    scene, palette
+  });
+
+  cleanup.push(() => details.dispose());
+
+  const fidelity = createEliteClassroomInteriorFidelity({
+    scene, palette
+  });
+
+  cleanup.push(() => fidelity.dispose());
+
+  const camera = new THREE.PerspectiveCamera(
+    60, 16 / 9, 0.1, 250
   );
 
-  scene.add(desk);
-
   return {
-    scene,
-    desk
+    scene, palette, runtime, details,
+    fidelity, camera, cleanup
   };
 }
 
-test(
-  "V19A mounts headphones on discovered teacher desk",
-  () => {
-    const {
-      scene,
-      desk
-    } =
-      createDeskFixture();
+import {
+  createEliteClassroomHeadphoneInteraction
+} from "./eliteClassroomHeadphoneInteraction.js";
 
-    const system =
-      createClassroomTeacherDeskHeadphonesV19A({
-        scene,
-        teacherAnchor: {
-          x: 2,
-          y: 1,
-          z: -3
-        }
-      });
+import {
+  createEliteStudentRosterController,
+  pickEliteStudent
+} from "./eliteClassroomRuntimePreview.js";
 
-    const snapshot =
-      system.getSnapshot();
+function makeHeadphones(t) {
+  const s = fixture(t);
 
-    assert.equal(
-      snapshot.anchorMode,
-      "desk-bounds"
+  const headphones = createEliteClassroomHeadphoneInteraction({
+    scene: s.scene,
+    palette: s.palette
+  });
+
+  s.cleanup.push(() => headphones.dispose());
+
+  const desk = s.scene.getObjectByName(
+    "elite-teacher-desk-top"
+  );
+
+  const metal = s.scene.getObjectByName(
+    "elite-retro-detail-metal"
+  );
+
+  const dark = s.scene.getObjectByName(
+    "elite-retro-detail-dark"
+  );
+
+  s.scene.updateMatrixWorld(true);
+
+  function aimAtHeadphones() {
+    const index = metal.userData.partIds.indexOf(
+      "headphone-cup--1"
     );
 
-    assert.equal(
-      snapshot.candidateName,
-      "teacher-desk"
-    );
+    assert.ok(index >= 0);
 
-    assert.ok(
-      snapshot.position.y >
-        0.78
-    );
+    const matrix = new THREE.Matrix4();
 
-    assert.equal(
-      snapshot.visualOnly,
-      true
-    );
+    metal.getMatrixAt(index, matrix);
 
-    assert.equal(
-      snapshot.deterministic,
-      true
-    );
+    const target = new THREE.Vector3()
+      .setFromMatrixPosition(matrix)
+      .applyMatrix4(metal.matrixWorld);
 
-    assert.equal(
-      CLASSROOM_TEACHER_DESK_HEADPHONES_V19A_PROFILE
-        .interactionAuthorityMutations,
-      0
-    );
-
-    assert.ok(
-      scene.children.includes(
-        system.root
-      )
-    );
-
-    system.dispose();
-
-    desk.geometry.dispose();
-    desk.material.dispose();
+    s.camera.position.set(1.025, 1.65, target.z);
+    s.camera.lookAt(target);
   }
-);
 
-test(
-  "V19A meshes are interaction-isolated",
-  () => {
-    const {
-      scene,
-      desk
-    } =
-      createDeskFixture();
+  return {
+    ...s,
+    headphones,
+    desk,
+    metal,
+    dark,
+    aimAtHeadphones
+  };
+}
 
-    const system =
-      createClassroomTeacherDeskHeadphonesV19A({
-        scene
-      });
+test("Nine headphone parts remain within the canonical teacher desk footprint", t => {
+  const s = makeHeadphones(t);
 
-    let meshCount = 0;
+  const deskBounds = new THREE.Box3().setFromObject(
+    s.desk
+  );
 
-    system.root.traverse(
-      (object) => {
-        if (!object.isMesh) {
-          return;
-        }
+  const epsilon = 0.00001;
 
-        meshCount += 1;
+  let parts = 0;
 
-        assert.equal(
-          object.userData
-            .visualOnly,
-          true
-        );
+  for (const mesh of [s.metal, s.dark]) {
+    mesh.geometry.computeBoundingBox();
 
-        assert.equal(
-          object.userData
-            .interactionExcluded,
-          true
-        );
+    for (const [index, id] of mesh.userData.partIds.entries()) {
+      if (!id.startsWith("headphone-")) continue;
 
-        const hits = [];
+      const matrix = new THREE.Matrix4();
 
-        object.raycast(
-          new THREE.Raycaster(),
-          hits
-        );
+      mesh.getMatrixAt(index, matrix);
+      matrix.premultiply(mesh.matrixWorld);
 
-        assert.equal(
-          hits.length,
-          0
-        );
-      }
-    );
+      const bounds = mesh.geometry.boundingBox
+        .clone()
+        .applyMatrix4(matrix);
 
-    assert.ok(
-      meshCount >= 8
-    );
+      assert.ok(bounds.min.x >= deskBounds.min.x - epsilon);
+      assert.ok(bounds.max.x <= deskBounds.max.x + epsilon);
+      assert.ok(bounds.min.z >= deskBounds.min.z - epsilon);
+      assert.ok(bounds.max.z <= deskBounds.max.z + epsilon);
+      assert.ok(bounds.min.y >= deskBounds.max.y - epsilon);
 
-    system.dispose();
-
-    desk.geometry.dispose();
-    desk.material.dispose();
+      parts++;
+    }
   }
-);
 
-test(
-  "V19A uses deterministic teacher-anchor fallback",
-  () => {
-    const scene =
-      new THREE.Scene();
+  assert.equal(parts, 9);
 
-    const anchor = {
-      x: 4,
-      y: 1,
-      z: 7
-    };
+  assert.deepEqual(s.headphones.getSnapshot(), {
+    state: "on-desk",
+    visibleParts: 9
+  });
+});
 
-    const first =
-      createClassroomTeacherDeskHeadphonesV19A({
-        scene,
-        teacherAnchor:
-          anchor
-      });
+test("Headphone controller remount preserves deterministic borrowed resources", t => {
+  const s = makeHeadphones(t);
 
-    const firstSnapshot =
-      first.getSnapshot();
+  const meshes = [s.metal, s.dark];
 
-    first.dispose();
+  const matrices = meshes.map(
+    mesh => Array.from(mesh.instanceMatrix.array)
+  );
 
-    const second =
-      createClassroomTeacherDeskHeadphonesV19A({
-        scene,
-        teacherAnchor:
-          anchor
-      });
+  const geometries = meshes.map(mesh => mesh.geometry);
+  const materials = meshes.map(mesh => mesh.material);
+  const originalCounts = meshes.map(mesh => mesh.count);
 
-    const secondSnapshot =
-      second.getSnapshot();
+  let disposals = 0;
+
+  s.metal.geometry.addEventListener("dispose", () => {
+    disposals++;
+  });
+
+  s.metal.material.addEventListener("dispose", () => {
+    disposals++;
+  });
+
+  s.aimAtHeadphones();
+
+  assert.equal(
+    s.headphones.toggleFromCamera(s.camera),
+    "carried"
+  );
+
+  s.headphones.dispose();
+  s.headphones.dispose();
+
+  assert.deepEqual(
+    meshes.map(mesh => mesh.count),
+    originalCounts
+  );
+
+  const next = createEliteClassroomHeadphoneInteraction({
+    scene: s.scene,
+    palette: s.palette
+  });
+
+  s.cleanup.push(() => next.dispose());
+
+  assert.deepEqual(next.getSnapshot(), {
+    state: "on-desk",
+    visibleParts: 9
+  });
+
+  assert.deepEqual(
+    meshes.map(mesh => Array.from(mesh.instanceMatrix.array)),
+    matrices
+  );
+
+  assert.deepEqual(
+    meshes.map(mesh => mesh.geometry),
+    geometries
+  );
+
+  assert.deepEqual(
+    meshes.map(mesh => mesh.material),
+    materials
+  );
+
+  next.dispose();
+
+  assert.equal(disposals, 0);
+});
+
+test("Headphones are interactable but cannot impersonate a student target", t => {
+  const s = makeHeadphones(t);
+  const interactiveMeshes = [];
+
+  const roster = createEliteStudentRosterController({
+    scene: s.scene,
+    palette: s.palette,
+    interactiveMeshes
+  });
+
+  s.cleanup.push(() => roster.dispose());
+
+  roster.syncStore({
+    keys: () => ["synthetic-student"],
+    requireStudent: studentKey => ({
+      studentKey,
+      displayLabel: "Synthetic Student"
+    })
+  });
+
+  assert.equal(interactiveMeshes.length, 1);
+
+  assert.equal(
+    interactiveMeshes.includes(s.metal),
+    false
+  );
+
+  assert.equal(
+    interactiveMeshes.includes(s.dark),
+    false
+  );
+
+  s.aimAtHeadphones();
+
+  assert.equal(
+    pickEliteStudent({
+      scene: s.scene,
+      camera: s.camera,
+      interactiveMeshes
+    }),
+    null
+  );
+
+  assert.equal(
+    s.headphones.toggleFromCamera(s.camera),
+    "carried"
+  );
+});
+
+test("Missing desk fails closed and HD allocates no headphone objects", () => {
+  const scene = new THREE.Scene();
+
+  assert.throws(
+    () => createEliteClassroomHeadphoneInteraction({
+      scene,
+      palette: getEliteClassroomPalette("retro")
+    }),
+    /Teacher desk authority required/
+  );
+
+  const hd = createEliteClassroomHeadphoneInteraction({
+    scene,
+    palette: getEliteClassroomPalette("hd")
+  });
+
+  try {
+    assert.deepEqual(hd.getSnapshot(), {
+      state: "unavailable",
+      visibleParts: 0
+    });
 
     assert.equal(
-      firstSnapshot.anchorMode,
-      "teacher-anchor-fallback"
-    );
-
-    assert.deepEqual(
-      firstSnapshot.position,
-      secondSnapshot.position
-    );
-
-    second.dispose();
-  }
-);
-
-test(
-  "V19A dispose removes headphone root",
-  () => {
-    const {
-      scene,
-      desk
-    } =
-      createDeskFixture();
-
-    const system =
-      createClassroomTeacherDeskHeadphonesV19A({
-        scene
-      });
-
-    assert.ok(
-      scene.children.includes(
-        system.root
-      )
-    );
-
-    system.dispose();
-
-    assert.equal(
-      scene.children.includes(
-        system.root
+      hd.toggleFromCamera(
+        new THREE.PerspectiveCamera()
       ),
-      false
+      null
     );
 
-    desk.geometry.dispose();
-    desk.material.dispose();
+    assert.equal(scene.children.length, 0);
+  } finally {
+    hd.dispose();
   }
-);
+});

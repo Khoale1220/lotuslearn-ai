@@ -2,213 +2,190 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  CLASSROOM_WORLD_FIXTURE,
-  INTERACTION_DISTANCE,
-  seatToWorld
+  INTERACTION_DISTANCE
 } from "./classroomWorldContract.js";
 
 import {
-  createClassroomObstacles
-} from "./classroomObstacles.js";
+  createEliteDeskObstacles,
+  createEliteChairObstacles
+} from "./eliteClassroomDeskObstacles.js";
 
 import {
-  resolvePlayerCollision
+  createEliteDeskFootprints,
+  getEliteStudentAnchorPosition
+} from "./eliteClassroomSeating.js";
+
+import {
+  getEliteMovementBounds
+} from "./eliteClassroomRuntimePreview.js";
+
+import {
+  resolvePlayerCollision,
+  collidesWithAnyObstacle,
+  isCenterWithinBounds,
+  DEFAULT_PLAYER_COLLISION_CONFIG
 } from "./playerCollision.js";
 
-const ROOM_BOUNDS = Object.freeze({
-  minX: -7.2,
-  maxX: 7.2,
-  minZ: -7.2,
-  maxZ: 7.2
+const bounds = getEliteMovementBounds();
+
+const radius = DEFAULT_PLAYER_COLLISION_CONFIG.radius;
+
+const obstacles = [
+  ...createEliteDeskObstacles([]),
+  ...createEliteChairObstacles()
+];
+
+const footprints = createEliteDeskFootprints();
+
+const aisleX = [
+  (footprints[0].maxX + footprints[1].minX) / 2,
+  (footprints[1].maxX + footprints[2].minX) / 2
+];
+
+const center = o => ({
+  x: (o.minX + o.maxX) / 2,
+  z: (o.minZ + o.maxZ) / 2
 });
 
-const PLAYER_RADIUS = 0.35;
+const legal = p =>
+  isCenterWithinBounds(p, bounds, radius) &&
+  !collidesWithAnyObstacle(p, obstacles, radius);
 
-function containsPoint(obstacle, point) {
-  return (
-    point.x >= obstacle.minX &&
-    point.x <= obstacle.maxX &&
-    point.z >= obstacle.minZ &&
-    point.z <= obstacle.maxZ
-  );
-}
+const contains = (o, p) =>
+  p.x >= o.minX &&
+  p.x <= o.maxX &&
+  p.z >= o.minZ &&
+  p.z <= o.maxZ;
 
-function distance2D(a, b) {
-  return Math.hypot(
-    a.x - b.x,
-    a.z - b.z
-  );
-}
-
-function centerOf(obstacle) {
-  return {
-    x: (obstacle.minX + obstacle.maxX) / 2,
-    z: (obstacle.minZ + obstacle.maxZ) / 2
-  };
-}
-
-test("CW04 D1.5 scene collision acceptance", async (t) => {
-  const obstacles = createClassroomObstacles({
-    fixture: CLASSROOM_WORLD_FIXTURE
+const step = (p, q) =>
+  resolvePlayerCollision({
+    previousPosition: p,
+    proposedPosition: q,
+    bounds,
+    obstacles,
+    radius
   });
 
-  await t.test(
-    "scene fixture produces deterministic collision geometry",
-    () => {
-      const second = createClassroomObstacles({
-        fixture: CLASSROOM_WORLD_FIXTURE
-      });
+test("Elite furniture collision geometry is deterministic", () => {
+  assert.equal(obstacles.length, 45);
 
-      assert.deepEqual(
-        second,
-        obstacles,
-        "same classroom fixture must produce identical obstacle geometry"
-      );
-    }
+  assert.equal(
+    new Set(obstacles.map(o => o.obstacleKey)).size,
+    45
   );
 
-  await t.test(
-    "every classroom obstacle has a valid finite AABB",
-    () => {
+  assert.deepEqual([
+    ...createEliteDeskObstacles([]),
+    ...createEliteChairObstacles()
+  ], obstacles);
+});
+
+test("Every Elite furniture AABB is finite and within playable bounds", () => {
+  for (const o of obstacles) {
+    for (const k of ["minX", "maxX", "minZ", "maxZ"]) {
+      assert.ok(Number.isFinite(o[k]));
+    }
+
+    assert.ok(
+      o.minX < o.maxX && o.minZ < o.maxZ,
+      o.obstacleKey
+    );
+
+    assert.ok(
+      o.minX >= bounds.minX && o.maxX <= bounds.maxX,
+      o.obstacleKey
+    );
+
+    assert.ok(
+      o.minZ >= bounds.minZ && o.maxZ <= bounds.maxZ,
+      o.obstacleKey
+    );
+  }
+});
+
+test("Each student anchor corresponds to its chair and paired desk", () => {
+  for (let i = 0; i < 30; i++) {
+    const a = getEliteStudentAnchorPosition(i);
+
+    const chair = obstacles.find(
+      o => o.kind === "chair" && o.seatIndex === i
+    );
+
+    const f = footprints.find(
+      o => o.seatIndices.includes(i)
+    );
+
+    assert.ok(chair && f);
+    assert.ok(contains(chair, a), chair.obstacleKey);
+
+    const desk = obstacles.find(
+      o => o.obstacleKey === `desk:${f.id}`
+    );
+
+    assert.ok(desk);
+
+    assert.ok(
+      Math.hypot(
+        a.x - center(desk).x,
+        a.z - center(desk).z
+      ) <= INTERACTION_DISTANCE
+    );
+  }
+});
+
+test("Player cannot enter any desk or chair from either legal aisle", () => {
+  for (const o of obstacles) {
+    const q = center(o);
+
+    const starts = aisleX
+      .map(x => ({ x, z: q.z }))
+      .filter(legal);
+
+    assert.ok(
+      starts.length > 0,
+      `No legal probe: ${o.obstacleKey}`
+    );
+
+    for (const p of starts) {
+      const result = step(p, q);
+
+      assert.ok(legal(result), o.obstacleKey);
+      assert.ok(!contains(o, result), o.obstacleKey);
+    }
+  }
+});
+
+test("Both aisles remain traversable with all 45 colliders", () => {
+  for (const x of aisleX) {
+    let p = { x, z: 3.3 };
+
+    assert.ok(legal(p));
+
+    for (let i = 1; i <= 90; i++) {
+      const q = { x, z: 3.3 - i * 0.07 };
+
+      p = step(p, q);
+
+      assert.ok(legal(p));
+
       assert.ok(
-        obstacles.length > 0,
-        "classroom must expose at least one collision obstacle"
+        Math.abs(p.x - q.x) < 1e-8 &&
+        Math.abs(p.z - q.z) < 1e-8
       );
-
-      for (const obstacle of obstacles) {
-        assert.ok(Number.isFinite(obstacle.minX));
-        assert.ok(Number.isFinite(obstacle.maxX));
-        assert.ok(Number.isFinite(obstacle.minZ));
-        assert.ok(Number.isFinite(obstacle.maxZ));
-
-        assert.ok(
-          obstacle.minX < obstacle.maxX,
-          "obstacle minX must be smaller than maxX"
-        );
-
-        assert.ok(
-          obstacle.minZ < obstacle.maxZ,
-          "obstacle minZ must be smaller than maxZ"
-        );
-      }
     }
-  );
+  }
+});
 
-  await t.test(
-    "collision geometry remains inside classroom world bounds",
-    () => {
-      for (const obstacle of obstacles) {
-        assert.ok(
-          obstacle.minX >= ROOM_BOUNDS.minX,
-          "obstacle must not escape minimum x classroom bound"
-        );
+test("All student anchors have a collision-free aisle point within interaction range", () => {
+  for (let i = 0; i < 30; i++) {
+    const a = getEliteStudentAnchorPosition(i);
 
-        assert.ok(
-          obstacle.maxX <= ROOM_BOUNDS.maxX,
-          "obstacle must not escape maximum x classroom bound"
-        );
-
-        assert.ok(
-          obstacle.minZ >= ROOM_BOUNDS.minZ,
-          "obstacle must not escape minimum z classroom bound"
-        );
-
-        assert.ok(
-          obstacle.maxZ <= ROOM_BOUNDS.maxZ,
-          "obstacle must not escape maximum z classroom bound"
-        );
-      }
-    }
-  );
-
-  await t.test(
-    "student scene anchors have corresponding collision geometry",
-    () => {
-      for (const student of CLASSROOM_WORLD_FIXTURE.students) {
-        const seat = seatToWorld(student.seatIndex);
-
-        const nearestObstacle = obstacles
-          .map((obstacle) => ({
-            obstacle,
-            distance: distance2D(
-              seat,
-              centerOf(obstacle)
-            )
-          }))
-          .sort((a, b) => a.distance - b.distance)[0];
-
-        assert.ok(
-          nearestObstacle,
-          `student ${student.studentKey} must have collision geometry`
-        );
-
-        assert.ok(
-          nearestObstacle.distance <= INTERACTION_DISTANCE,
-          `collision geometry for ${student.studentKey} must remain spatially aligned with its scene seat`
-        );
-      }
-    }
-  );
-
-  await t.test(
-    "player cannot resolve into the center of any rendered classroom obstacle",
-    () => {
-      for (const obstacle of obstacles) {
-        const center = centerOf(obstacle);
-
-        const previousPosition = {
-          x: obstacle.minX - PLAYER_RADIUS - 0.05,
-          z: center.z
-        };
-
-        const proposedPosition = {
-          x: center.x,
-          z: center.z
-        };
-
-        const resolved = resolvePlayerCollision({
-          previousPosition,
-          proposedPosition,
-          bounds: ROOM_BOUNDS,
-          obstacles,
-          radius: PLAYER_RADIUS
-        });
-
-        assert.equal(
-          containsPoint(obstacle, resolved),
-          false,
-          "resolved player position must never remain inside classroom obstacle geometry"
-        );
-
-        assert.ok(Number.isFinite(resolved.x));
-        assert.ok(Number.isFinite(resolved.z));
-      }
-    }
-  );
-
-  await t.test(
-    "student interaction anchors stay within the configured interaction envelope",
-    () => {
-      for (const student of CLASSROOM_WORLD_FIXTURE.students) {
-        const seat = seatToWorld(student.seatIndex);
-
-        const candidate = obstacles
-          .map((obstacle) => ({
-            obstacle,
-            distance: distance2D(
-              seat,
-              centerOf(obstacle)
-            )
-          }))
-          .sort((a, b) => a.distance - b.distance)[0];
-
-        assert.ok(candidate);
-
-        assert.ok(
-          candidate.distance <= INTERACTION_DISTANCE,
-          `student ${student.studentKey} must remain reachable from its collision/scene anchor`
-        );
-      }
-    }
-  );
+    assert.ok(
+      aisleX.some(
+        x => legal({ x, z: a.z }) &&
+          Math.abs(x - a.x) <= INTERACTION_DISTANCE
+      ),
+      `Seat ${i}`
+    );
+  }
 });

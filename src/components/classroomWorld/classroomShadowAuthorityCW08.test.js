@@ -1,173 +1,281 @@
-﻿import assert from "node:assert/strict";
-import fs from "node:fs";
 import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import * as THREE from "three";
 
-function readLocal(name) {
-  return fs.readFileSync(
-    new URL(
-      `./${name}`,
-      import.meta.url
-    ),
+import {
+  getEliteRenderProfile,
+  getEliteRetroRenderSize,
+  getElitePreviewRenderSize
+} from "./eliteClassroomRenderBudgetE4.js";
+
+import {
+  getEliteClassroomPalette
+} from "./eliteClassroomVisualPalette.js";
+
+import {
+  createEliteClassroomRuntimePreview
+} from "./eliteClassroomRuntimePreview.js";
+
+import {
+  createEliteClassroomVisualDetailsE5
+} from "./eliteClassroomVisualDetailsE5.js";
+
+import {
+  createEliteClassroomSkyEnvironmentV1
+} from "./eliteClassroomSkyEnvironmentV1.js";
+
+import {
+  createEliteClassroomOceanSurfaceV1
+} from "./eliteClassroomOceanSurfaceV1.js";
+
+function source(name) {
+  return readFileSync(
+    new URL("./" + name, import.meta.url),
     "utf8"
+  ).replace(/\r\n/g, "\n");
+}
+
+const world = source("EliteClassroomPreviewWorld.jsx");
+
+function once(token) {
+  assert.equal(world.split(token).length - 1, 1, token);
+}
+
+function ordered(...tokens) {
+  let index = -1;
+
+  for (const token of tokens) {
+    const next = world.indexOf(token, index + 1);
+    assert.ok(next > index, token);
+    index = next;
+  }
+}
+
+function region(startToken, endToken, includeEnd = false) {
+  const start = world.indexOf(startToken);
+  const end = world.indexOf(endToken, start + startToken.length);
+
+  assert.ok(start >= 0 && end > start, startToken);
+
+  return world.slice(
+    start,
+    includeEnd ? end + endToken.length : end
   );
 }
 
-const lightingV2 =
-  readLocal(
-    "classroomLightingV2.js"
+function lightRig(t, mode = "retro", scene = new THREE.Scene()) {
+  const palette = getEliteClassroomPalette(mode);
+
+  const code = region(
+    "light = new THREE.Group();",
+    "scene.add(light);",
+    true
   );
 
-const v64 =
-  readLocal(
-    "classroom64BitVisualUpgrade.js"
+  const light = runInNewContext(
+    "let light;\n" + code + "\nlight;",
+    { THREE, palette, scene },
+    { timeout: 1000 }
   );
 
-const retro =
-  readLocal(
-    "classroomRetroFpsPipeline.js"
+  const hemi = light.children.find(x => x.isHemisphereLight);
+  const sun = light.children.find(x => x.isDirectionalLight);
+
+  assert.ok(hemi && sun);
+
+  t.after(() => {
+    if (light.parent) {
+      sun.shadow.dispose();
+      light.removeFromParent();
+    }
+  });
+
+  return { scene, palette, light, hemi, sun };
+}
+
+function disposeActualLight(s) {
+  const code = world.match(
+    /if \(light\) \{\s*light\.traverse\(\(object\) => \{[\s\S]*?scene\.remove\(light\);\s*\}/
   );
 
-const v22 =
-  readLocal(
-    "classroomVisualFidelityV22.js"
+  assert.ok(code, "Actual light teardown required");
+
+  runInNewContext(
+    code[0],
+    { light: s.light, scene: s.scene },
+    { timeout: 1000 }
+  );
+}
+
+function rendererSettings(mode = "retro") {
+  const palette = getEliteClassroomPalette(mode);
+  const renderer = {
+    shadowMap: {},
+    setPixelRatio(value) {
+      this.pixelRatio = value;
+    }
+  };
+
+  const code = region(
+    "renderer.setPixelRatio(1);",
+    "Object.assign(renderer.domElement.style"
   );
 
-test(
-  "CW08.3C-D LightingV2 owns canonical renderer shadow infrastructure",
-  () => {
-    assert.match(
-      lightingV2,
-      /renderer\.shadowMap\.enabled\s*=/u
-    );
+  runInNewContext(
+    code,
+    { renderer, THREE, palette },
+    { timeout: 1000 }
+  );
 
-    assert.match(
-      lightingV2,
-      /renderer\.shadowMap\.type\s*=/u
-    );
+  return renderer;
+}
 
-    assert.match(
-      lightingV2,
-      /THREE\.BasicShadowMap/u
-    );
+function roomFixture(t, mode = "retro") {
+  const scene = new THREE.Scene();
+  const palette = getEliteClassroomPalette(mode);
 
-    assert.match(
-      lightingV2,
-      /sunlight\.castShadow\s*=/u
-    );
+  let room, details;
 
-    assert.match(
-      lightingV2,
-      /sunlight\.shadow\.mapSize\.set\(/u
-    );
+  t.after(() => {
+    details?.dispose();
+    room?.dispose();
+  });
 
-    assert.match(
-      lightingV2,
-      /sunlight\.shadow\.bias\s*=/u
-    );
+  room = createEliteClassroomRuntimePreview({ scene, palette });
+  details = createEliteClassroomVisualDetailsE5({ scene, palette });
 
-    assert.match(
-      lightingV2,
-      /sunlight\.shadow\.normalBias\s*=/u
-    );
+  return { scene, palette, room, details };
+}
 
-    assert.match(
-      lightingV2,
-      /sunlight\.shadow\.camera\.left\s*=/u
-    );
+function skyFixture(t, mode = "retro", scene = new THREE.Scene()) {
+  const sky = createEliteClassroomSkyEnvironmentV1({
+    scene, mode
+  });
 
-    assert.match(
-      lightingV2,
-      /sunlight\.shadow\.camera\.far\s*=/u
+  t.after(() => sky.dispose());
+
+  return { scene, sky };
+}
+
+function mesh(s, name) {
+  const result = s.scene.getObjectByName(name);
+  assert.ok(result?.isMesh, name);
+  return result;
+}
+
+const visualOwners = [
+  "eliteClassroomRuntimePreview.js",
+  "eliteClassroomWallShell.js",
+  "eliteClassroomFurnitureV1.js",
+  "eliteClassroomVisualDetailsE5.js",
+  "eliteClassroomInteriorFidelity.js",
+  "eliteClassroomOceanSurfaceV1.js",
+  "eliteClassroomExteriorLife.js"
+];
+
+function noRendererWrites() {
+  for (const name of visualOwners) {
+    assert.doesNotMatch(
+      source(name),
+      /renderer\.(?:shadowMap|toneMapping|outputColorSpace)/
     );
   }
-);
+}
 
-test(
-  "CW08.3C-D V64 does not mutate canonical shadow infrastructure",
-  () => {
+function noAdditionalLightRig() {
+  for (const name of visualOwners) {
     assert.doesNotMatch(
-      v64,
-      /renderer\.shadowMap\.type\s*=/u
-    );
-
-    assert.doesNotMatch(
-      v64,
-      /THREE\.PCFSoftShadowMap/u
-    );
-
-    assert.doesNotMatch(
-      v64,
-      /sunlight\.shadow\.mapSize\.set\(/u
-    );
-
-    assert.doesNotMatch(
-      v64,
-      /sunlight\.shadow\.bias\s*=/u
-    );
-
-    assert.doesNotMatch(
-      v64,
-      /sunlight\.shadow\.normalBias\s*=/u
+      source(name),
+      /new THREE\.(?:Hemisphere|Directional|Point|Spot|Ambient)Light\(/
     );
   }
-);
+}
 
-test(
-  "CW08.3C-D RetroFPS does not mutate shadow-map type",
-  () => {
-    assert.doesNotMatch(
-      retro,
-      /renderer\.shadowMap\.type\s*=/u
-    );
+function checkProfiles() {
+  const retro = getEliteRenderProfile("");
+  const hd = getEliteRenderProfile("?cwEliteRender=hd");
+
+  assert.equal(retro.id, "retro");
+  assert.equal(retro.antialias, false);
+  assert.equal(retro.imageRendering, "pixelated");
+
+  assert.equal(hd.id, "hd");
+  assert.equal(hd.antialias, true);
+  assert.equal(hd.imageRendering, "auto");
+
+  assert.deepEqual(
+    getEliteRetroRenderSize(1920, 1080),
+    { width: 640, height: 360 }
+  );
+
+  assert.deepEqual(
+    getElitePreviewRenderSize(1920, 1080),
+    { width: 1280, height: 720 }
+  );
+}
+
+function checkLocomotion() {
+  ordered(
+    "createThreeCameraMovementInput(keys)",
+    "stepPlayerLocomotion({",
+    "resolvePlayerCollision({",
+    "resolveVelocityAfterCollision({"
+  );
+
+  assert.doesNotMatch(world, /stepPlayerMovement\(\{/);
+}
+
+test("Elite renderer owns canonical soft-shadow infrastructure", () => {
+  const renderer = rendererSettings();
+
+  assert.equal(renderer.shadowMap.enabled, true);
+  assert.equal(renderer.shadowMap.type, THREE.PCFShadowMap);
+
+  once("renderer.shadowMap.type = THREE.PCFShadowMap;");
+  once("renderer.shadowMap.enabled = true;");
+});
+
+test("Sun shadow camera preserves the current bounded frustum", t => {
+  const s = lightRig(t);
+  const c = s.sun.shadow.camera;
+
+  assert.equal(c.left, -9);
+  assert.equal(c.right, 9);
+  assert.equal(c.top, 9);
+  assert.equal(c.bottom, -9);
+  assert.equal(c.far, 30);
+
+  assert.deepEqual(s.sun.shadow.mapSize.toArray(), [1024, 1024]);
+  assert.equal(s.sun.castShadow, true);
+});
+
+test("Changing presentation profile does not replace shadow authority", () => {
+  for (const mode of ["retro", "hd"]) {
+    const r = rendererSettings(mode);
+
+    assert.equal(r.shadowMap.type, THREE.PCFShadowMap);
+    assert.equal(r.shadowMap.enabled, true);
   }
-);
 
-test(
-  "CW08.3C-D V22 owns participation and contact art but not global infrastructure",
-  () => {
-    assert.doesNotMatch(
-      v22,
-      /renderer\.shadowMap\.enabled\s*=/u
-    );
+  noRendererWrites();
+});
 
-    assert.doesNotMatch(
-      v22,
-      /renderer\.shadowMap\.type\s*=/u
-    );
+test("Geometry owners retain shadow participation without global ownership", t => {
+  const s = roomFixture(t);
 
-    assert.doesNotMatch(
-      v22,
-      /sunlight\.shadow\.mapSize\.set\(/u
-    );
+  const floor = mesh(s, "elite-floor");
+  const desks = mesh(s, "elite-desktops");
+  const wall = mesh(s, "elite-wall-front-0");
 
-    assert.doesNotMatch(
-      v22,
-      /sunlight\.shadow\.bias\s*=/u
-    );
+  assert.equal(floor.castShadow, false);
+  assert.equal(floor.receiveShadow, true);
 
-    assert.doesNotMatch(
-      v22,
-      /sunlight\.shadow\.normalBias\s*=/u
-    );
-
-    assert.match(
-      v22,
-      /object\.castShadow\s*=/u
-    );
-
-    assert.match(
-      v22,
-      /object\.receiveShadow\s*=/u
-    );
-
-    assert.match(
-      v22,
-      /new THREE\.ShadowMaterial/u
-    );
-
-    assert.match(
-      v22,
-      /contactShadows/u
-    );
+  for (const object of [desks, wall]) {
+    assert.equal(object.castShadow, true);
+    assert.equal(object.receiveShadow, true);
   }
-);
+
+  noRendererWrites();
+});

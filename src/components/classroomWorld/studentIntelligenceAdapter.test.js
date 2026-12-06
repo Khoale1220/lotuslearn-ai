@@ -120,15 +120,15 @@ test("CW05 A2.2C sanitized intelligence adapter", async (t) => {
 
       assert.deepEqual(
         studentB.misconceptions,
-        ["Confuses supporting detail with main idea"]
+        ["Learning gap 01"]
       );
 
       assert.deepEqual(
         studentB.recommendedActions,
         [
-          "Model main-idea versus detail classification",
-          "Main idea sorting mini-lesson",
-          "Sort statements into main ideas and details",
+          "Teacher follow-up 01",
+          "Teacher follow-up 02",
+          "Teacher follow-up 03",
         ]
       );
     }
@@ -236,6 +236,40 @@ test("CW05 A2.2C sanitized intelligence adapter", async (t) => {
         () => adaptStudentIntelligence(input),
         /confidence must be between 0 and 1/
       );
+    }
+  );
+
+  await t.test(
+    "source PII never enters HUD free-text fields",
+    () => {
+      const input = fixture();
+      const canaries = [
+        "privacy-canary@example.invalid",
+        "+84901234567",
+        "Synthetic Person Ada Rivera",
+      ];
+
+      input.observations[0].demonstratedUnderstanding.push(canaries[0]);
+      input.observations[0].misconceptions.push(canaries[1]);
+      input.misconceptionClusters[0].misconceptionTitle = canaries[2];
+      input.misconceptionClusters[0].recommendedInstructionalResponse =
+        canaries[0];
+      input.interventions[0].title = canaries[1];
+      input.interventions[0].suggestedActivity = canaries[2];
+
+      const records = adaptStudentIntelligence(input);
+      const serialized = JSON.stringify(records);
+
+      for (const canary of canaries) {
+        assert.equal(serialized.includes(canary), false);
+      }
+
+      assert.deepEqual(records[1].strengths, [
+        "Learning strength 01",
+        "Learning strength 02",
+      ]);
+      assert.equal(records[1].misconceptions.length, 3);
+      assert.equal(records[1].recommendedActions.length, 3);
     }
   );
 

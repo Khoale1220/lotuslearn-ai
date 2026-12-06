@@ -90,7 +90,7 @@ test(
 
         assert.match(
           worldSource,
-          /selectedStudent\.displayLabel/
+          /safeStudentHudDisplayLabel\(selectedStudent\)/
         );
 
         assert.match(
