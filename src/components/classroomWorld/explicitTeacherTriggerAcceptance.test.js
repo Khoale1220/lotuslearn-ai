@@ -14,7 +14,7 @@ const appSource =
 const worldSource =
   fs.readFileSync(
     new URL(
-      "./ClassroomWorld.jsx",
+      "./EliteClassroomPreviewWorld.jsx",
       import.meta.url,
     ),
     "utf8",
@@ -56,7 +56,7 @@ test(
 
         assert.match(
           worldSource,
-          /onClick=\{\(\.\.\.eventArgs\)\s*=>\s*\{[\s\S]*?RETRO_TEACHER_INTERVENTION_UI_EVENT[\s\S]*?originalOnClick[\s\S]*?emitTeacherInterventionCommand\([\s\S]*?probe_understanding/u,
+          /onClick=\{applySelectedIntervention\}/u,
         );
       },
     );
@@ -96,7 +96,7 @@ test(
       () => {
         const matches =
           appSource.match(
-            /onTeacherIntervention=\{handleTeacherIntervention\}/gu,
+            /<EliteClassroomPreviewWorld\b(?=[^<>]*\bonTeacherIntervention=\{handleTeacherIntervention\})(?![^<>]*\bonTeacherIntervention\s*=[^<>]*\bonTeacherIntervention\s*=)[^<>]*?\/>/gu,
           ) ?? [];
 
         assert.equal(

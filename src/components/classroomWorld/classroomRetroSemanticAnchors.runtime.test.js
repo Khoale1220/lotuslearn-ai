@@ -8,11 +8,6 @@ import {
 import * as THREE from "three";
 
 import {
-  scoreDeskTopCandidateV47,
-  selectDeskTopInstancedMeshV47
-} from "./classroomDeskSurfacePropsV47.js";
-
-import {
   scoreBoardCandidateV48,
   discoverCanonicalAnchorsV48
 } from "./classroomBackpackWallStorytellingV48.js";
@@ -108,44 +103,6 @@ function disposeFixture(
 describe(
   "CW06 RetroComposition semantic anchor contract",
   () => {
-    it(
-      "discovers the canonical production desk even with unit-cube geometry and zero population",
-      () => {
-        const fixture =
-          createProductionLikeFixture();
-
-        const score =
-          scoreDeskTopCandidateV47(
-            fixture.desk
-          );
-
-        assert.equal(
-          Number.isFinite(score),
-          true
-        );
-
-        const discovery =
-          selectDeskTopInstancedMeshV47(
-            fixture.scene
-          );
-
-        assert.equal(
-          discovery.mesh,
-          fixture.desk
-        );
-
-        assert.equal(
-          discovery.candidateCount,
-          1
-        );
-
-        disposeFixture(
-          fixture
-        );
-      }
-    );
-
-
     it(
       "discovers the canonical blackboard without relying on geometry shape",
       () => {

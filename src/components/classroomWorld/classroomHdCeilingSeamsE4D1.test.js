@@ -1,69 +1,75 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { createClassroomRoomGeometryV3 } from "./classroomRoomGeometryV3.js";
 
-function instantiate(mode) {
-  const scene = new THREE.Scene();
-  const materials = new Proxy(Object.create(null), {
-    get(target, name) {
-      if (typeof name !== "string") return undefined;
-      if (!Object.hasOwn(target, name)) {
-        target[name] = new THREE.MeshStandardMaterial({
-          color: 0x8899aa
-        });
-      }
-      return target[name];
-    }
-  });
-  return createClassroomRoomGeometryV3({
-    scene,
-    materials,
-    presentationMode: mode
-  });
+import {
+  createEliteClassroomRuntimePreview
+} from "./eliteClassroomRuntimePreview.js";
+
+import {
+  getEliteClassroomPalette
+} from "./eliteClassroomVisualPalette.js";
+
+import {
+  ELITE_CLASSROOM_GEOMETRY as room
+} from "./eliteClassroomGeometry.js";
+
+function close(a, b) {
+  assert.ok(Math.abs(a - b) < 1e-6, a + " vs " + b);
 }
 
-test("E4D1 HD ceiling closes panel seams without changing retro layout", () => {
-  const retro = instantiate("retro");
-  const hd = instantiate("hd");
+test("Elite ceiling fully covers the room in both profiles", t => {
+  const results = [];
 
-  try {
-    const name = "ceiling-tiles-v3-instanced";
-    const retroTiles = retro.group.getObjectByName(name);
-    const hdTiles = hd.group.getObjectByName(name);
+  for (const mode of ["retro", "hd"]) {
+    const scene = new THREE.Scene();
 
-    assert.ok(retroTiles?.isInstancedMesh);
-    assert.ok(hdTiles?.isInstancedMesh);
+    const runtime = createEliteClassroomRuntimePreview({
+      scene,
+      palette: getEliteClassroomPalette(mode)
+    });
 
-    assert.equal(retroTiles.count, 25);
-    assert.equal(hdTiles.count, 25);
+    t.after(() => runtime.dispose());
 
-    assert.equal(retroTiles.geometry.parameters.width, 2.12);
-    assert.equal(retroTiles.geometry.parameters.depth, 2.12);
+    const mesh = scene.getObjectByName("elite-ceiling");
 
-    assert.equal(hdTiles.geometry.parameters.width, 2.38);
-    assert.equal(hdTiles.geometry.parameters.depth, 2.38);
-    assert.equal(hdTiles.geometry.parameters.height, 0.045);
+    assert.ok(mesh?.isMesh);
 
-    assert.ok(2.4 - hdTiles.geometry.parameters.width > 0);
-    assert.ok(2.4 - hdTiles.geometry.parameters.width < 0.03);
+    const bounds = new THREE.Box3().setFromObject(mesh);
 
-    assert.equal(
-      retro.group.children.length,
-      hd.group.children.length
-    );
+    close(bounds.min.x, -room.width / 2);
+    close(bounds.max.x, room.width / 2);
+    close(bounds.min.z, -room.depth / 2);
+    close(bounds.max.z, room.depth / 2);
+    close(bounds.min.y, room.height);
+    close(bounds.max.y, room.height + 0.09);
 
-    for (let i = 0; i < 25; i++) {
-      const a = new THREE.Matrix4();
-      const b = new THREE.Matrix4();
+    assert.equal(mesh.userData.interactionExcluded, true);
+    assert.equal(mesh.receiveShadow, true);
+    assert.equal(mesh.castShadow, true);
 
-      retroTiles.getMatrixAt(i, a);
-      hdTiles.getMatrixAt(i, b);
+    // Upward rays across the ceiling footprint.
+    const ray = new THREE.Raycaster();
 
-      assert.deepEqual(a.toArray(), b.toArray());
+    for (const x of [-3, -1.5, 0, 1.5, 3]) {
+      for (const z of [-4, -2, 0, 2, 4]) {
+        ray.set(
+          new THREE.Vector3(x, room.height - 0.2, z),
+          new THREE.Vector3(0, 1, 0)
+        );
+
+        const hits = ray.intersectObject(mesh, false);
+
+        assert.ok(hits.length > 0, x + ":" + z);
+        close(hits[0].point.y, room.height);
+      }
     }
-  } finally {
-    retro.dispose?.();
-    hd.dispose?.();
+
+    results.push({
+      position: mesh.position.toArray(),
+      geometry: { ...mesh.geometry.parameters }
+    });
   }
+
+  assert.deepEqual(results[0], results[1]);
 });

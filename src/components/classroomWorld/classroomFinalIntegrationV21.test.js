@@ -1,563 +1,394 @@
+import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import path from "node:path";
-import test from "node:test";
-import { fileURLToPath } from "node:url";
-
-const DIRECTORY =
-  path.dirname(
-    fileURLToPath(
-      import.meta.url
-    )
-  );
+import { runInNewContext } from "node:vm";
 
 function readSource(name) {
   return readFileSync(
-    path.join(
-      DIRECTORY,
-      name
-    ),
+    new URL("./" + name, import.meta.url),
     "utf8"
-  );
+  ).replace(/\r\n/g, "\n");
 }
 
-const WORLD =
-  readSource(
-    "ClassroomWorld.jsx"
-  );
+const world = readSource("EliteClassroomPreviewWorld.jsx");
 
-const V11 =
-  readSource(
-    "classroomInteractionAuthorityV11.js"
-  );
-
-const V13 =
-  readSource(
-    "classroomInputStateTimelineV13.js"
-  );
-
-const AUDIO =
-  readSource(
-    "classroomEnvironmentalAudioV20.js"
-  );
-
-function requiredIndex(
-  source,
-  token,
-  fromIndex = 0
-) {
-  const index =
-    source.indexOf(
-      token,
-      fromIndex
-    );
-
-  assert.notEqual(
-    index,
-    -1,
-    "missing source token: " +
-      token
-  );
-
-  return index;
+function once(token, source = world) {
+  assert.equal(source.split(token).length - 1, 1, token);
 }
 
-function countMatches(
-  source,
-  pattern
-) {
-  return Array.from(
-    source.matchAll(
-      pattern
-    )
-  ).length;
+function ordered(...tokens) {
+  let previous = -1;
+
+  for (const token of tokens) {
+    const next = world.indexOf(token, previous + 1);
+    assert.ok(next > previous, token);
+    previous = next;
+  }
 }
 
-test(
-  "V21 initializes controls before V13 while preserving V13 before V11",
-  () => {
-    const replay =
-      requiredIndex(
-        WORLD,
-        "const classroomInteractionReplayAuditV12 ="
-      );
+function count(source, pattern) {
+  return [...source.matchAll(pattern)].length;
+}
 
-    const controls =
-      requiredIndex(
-        WORLD,
-        "const controls = new PointerLockControls(camera, renderer.domElement);"
-      );
+function extract(start, end) {
+  const a = world.indexOf(start);
+  const b = world.indexOf(end, a + start.length);
 
-    const inputTimeline =
-      requiredIndex(
-        WORLD,
-        "const classroomInputStateTimelineV13 ="
-      );
+  assert.ok(a >= 0 && b > a, start);
+  return world.slice(a, b);
+}
 
-    const interactionAuthority =
-      requiredIndex(
-        WORLD,
-        "const classroomInteractionAuthorityV11 ="
-      );
+function locomotion() {
+  ordered(
+    "createThreeCameraMovementInput(keys)",
+    "stepPlayerLocomotion({",
+    "resolvePlayerCollision({",
+    "resolveVelocityAfterCollision({"
+  );
 
-    assert.ok(
-      replay <
-        controls
-    );
+  assert.doesNotMatch(world, /stepPlayerMovement\(\{/);
+}
 
-    assert.ok(
-      controls <
-        inputTimeline
-    );
+function frameEvents(inspecting = false) {
+  const events = [];
 
-    assert.ok(
-      inputTimeline <
-        interactionAuthority
-    );
-  }
-);
+  const source = extract(
+    "const tick = () => {",
+    "\n      };"
+  ) + "\n};";
 
-test(
-  "V21 preserves one critical runtime authority per domain",
-  () => {
-    assert.equal(
-      countMatches(
-        WORLD,
-        /new\s+PointerLockControls\s*\(/gu
-      ),
-      1
-    );
+  const sandbox = {
+    frame: 0,
 
-    assert.equal(
-      countMatches(
-        WORLD,
-        /createClassroomInteractionAuthorityV11\s*\(\{/gu
-      ),
-      1
-    );
+    frameTimer: {
+      update() { events.push("timer-update"); },
+      getDelta() {
+        events.push("timer-read");
+        return 0.2;
+      }
+    },
 
-    assert.equal(
-      countMatches(
-        WORLD,
-        /createClassroomEnvironmentalAudioV20\s*\(\{/gu
-      ),
-      1
-    );
+    requestAnimationFrame() {
+      events.push("raf");
+      return 1;
+    },
 
-    assert.equal(
-      countMatches(
-        WORLD,
-        /createClassroomRuntimeObservabilityV7\s*\(\{/gu
-      ),
-      1
-    );
+    controls: { isLocked: inspecting },
 
-    assert.equal(
-      countMatches(
-        WORLD,
-        /const\s+animate\s*=\s*\(timestamp\)\s*=>/gu
-      ),
-      1
-    );
-  }
-);
+    selectedKeyRef: {
+      current: inspecting ? "qa" : null
+    },
 
-test(
-  "V21 preserves timestamp-driven delta timing through render and observation",
-  () => {
-    const animate =
-      requiredIndex(
-        WORLD,
-        "const animate = (timestamp) =>"
-      );
+    velocity: { x: 1, z: 1 },
 
-    const timerUpdate =
-      requiredIndex(
-        WORLD,
-        "timer.update(timestamp);",
-        animate
-      );
+    cameraRelativeVelocity: {
+      reset() { events.push("reset"); }
+    },
 
-    const delta =
-      requiredIndex(
-        WORLD,
-        "timer.getDelta();",
-        timerUpdate
-      );
+    ocean: {
+      update(dt) { events.push(["ocean", dt]); }
+    },
 
-    const locomotion =
-      requiredIndex(
-        WORLD,
-        "stepPlayerLocomotion({",
-        delta
-      );
+    exteriorLife: {
+      update(dt) { events.push(["life", dt]); }
+    },
 
-    const atmosphere =
-      requiredIndex(
-        WORLD,
-        "classroomOceanAtmosphereDepthV19.tick({",
-        locomotion
-      );
+    doorInteraction: {
+      update(dt) {
+        events.push(["door", dt]);
+        return "open";
+      }
+    },
 
-    const audio =
-      requiredIndex(
-        WORLD,
-        "classroomEnvironmentalAudioV20.tick({",
-        atmosphere
-      );
+    setDoorStatus(value) {
+      events.push(["door-status", value]);
+    },
 
-    const render =
-      requiredIndex(
-        WORLD,
-        "renderer.render(scene, camera);",
-        audio
-      );
+    details: {
+      updateShades(dt) {
+        events.push(["shade", dt]);
+      }
+    },
 
-    const observability =
-      requiredIndex(
-        WORLD,
-        "classroomRuntimeObservabilityV7.observeFrame({",
-        render
-      );
+    syncShadePhase() { events.push("shade-phase"); },
 
-    assert.ok(
-      animate <
-        timerUpdate &&
-      timerUpdate <
-        delta &&
-      delta <
-        locomotion &&
-      locomotion <
-        atmosphere &&
-      atmosphere <
-        audio &&
-      audio <
-        render &&
-      render <
-        observability
-    );
-  }
-);
+    wallClock: {
+      update() { events.push("clock"); }
+    },
 
-test(
-  "V21 keeps host audio and pointer-lock listener setup cleanup symmetric",
-  () => {
-    assert.equal(
-      countMatches(
-        WORLD,
-        /host\.addEventListener\(\s*"click",\s*unlockEnvironmentalAudioV20,\s*true\s*\)/gu
-      ),
-      1
-    );
+    renderer: {
+      render() { events.push("render"); }
+    },
 
-    assert.equal(
-      countMatches(
-        WORLD,
-        /host\.removeEventListener\(\s*"click",\s*unlockEnvironmentalAudioV20,\s*true\s*\)/gu
-      ),
-      1
-    );
+    runtimeDiagnostics: {
+      observeFrame() { events.push("observe"); }
+    },
 
-    assert.equal(
-      countMatches(
-        WORLD,
-        /controls\.addEventListener\(\s*"lock",\s*onLock\s*\)/gu
-      ),
-      1
-    );
+    scene: {},
+    camera: {}
+  };
 
-    assert.equal(
-      countMatches(
-        WORLD,
-        /controls\.removeEventListener\(\s*"lock",\s*onLock\s*\)/gu
-      ),
-      1
-    );
+  runInNewContext(
+    source + "\ntick();",
+    sandbox,
+    { timeout: 1000 }
+  );
 
-    assert.equal(
-      countMatches(
-        WORLD,
-        /controls\.addEventListener\(\s*"unlock",\s*onUnlock\s*\)/gu
-      ),
-      1
-    );
+  assert.equal(sandbox.velocity.x, 0);
+  assert.equal(sandbox.velocity.z, 0);
 
-    assert.equal(
-      countMatches(
-        WORLD,
-        /controls\.removeEventListener\(\s*"unlock",\s*onUnlock\s*\)/gu
-      ),
-      1
-    );
-  }
-);
+  return events;
+}
 
-test(
-  "V21 preserves V13 and V11 capture listener cleanup contracts",
-  () => {
-    assert.equal(
-      countMatches(
-        V13,
-        /windowObject\.addEventListener\(\s*"keydown",\s*onKeyDown,\s*true\s*\)/gu
-      ),
-      1
-    );
+function expectedFrame() {
+  return [
+    "raf", "timer-update", "timer-read", "reset",
+    ["ocean", 0.05],
+    ["life", 0.05],
+    ["door", 0.05],
+    ["door-status", "open"],
+    ["shade", 0.05],
+    "shade-phase", "clock", "render", "observe"
+  ];
+}
 
-    assert.equal(
-      countMatches(
-        V13,
-        /windowObject\.removeEventListener\(\s*"keydown",\s*onKeyDown,\s*true\s*\)/gu
-      ),
-      1
-    );
+function keyHarness({
+  door = null,
+  headphones = null,
+  student = null,
+  locked = true,
+  reducedMotion = false
+} = {}) {
+  const calls = [];
+  const keys = new Set(["KeyW"]);
 
-    assert.equal(
-      countMatches(
-        V13,
-        /windowObject\.addEventListener\(\s*"keyup",\s*onKeyUp,\s*true\s*\)/gu
-      ),
-      1
-    );
+  const selectedKeyRef = { current: null };
+  const controls = {
+    isLocked: locked,
 
-    assert.equal(
-      countMatches(
-        V13,
-        /windowObject\.removeEventListener\(\s*"keyup",\s*onKeyUp,\s*true\s*\)/gu
-      ),
-      1
-    );
-
-    assert.equal(
-      countMatches(
-        V13,
-        /windowObject\.addEventListener\(\s*"blur",\s*onBlur,\s*true\s*\)/gu
-      ),
-      1
-    );
-
-    assert.equal(
-      countMatches(
-        V13,
-        /windowObject\.removeEventListener\(\s*"blur",\s*onBlur,\s*true\s*\)/gu
-      ),
-      1
-    );
-
-    assert.equal(
-      countMatches(
-        V11,
-        /windowObject\.addEventListener\(\s*"keydown",\s*onKeyDown,\s*true\s*\)/gu
-      ),
-      1
-    );
-
-    assert.equal(
-      countMatches(
-        V11,
-        /windowObject\.removeEventListener\(\s*"keydown",\s*onKeyDown,\s*true\s*\)/gu
-      ),
-      1
-    );
-  }
-);
-
-test(
-  "V21 disposes subsystem owners before residual scene cleanup and renderer",
-  () => {
-    const cancelFrame =
-      requiredIndex(
-        WORLD,
-        "cancelAnimationFrame(animationFrame);"
-      );
-
-    const firstOwner =
-      requiredIndex(
-        WORLD,
-        "classroomRetroCompositionV4.dispose();",
-        cancelFrame
-      );
-
-    const finalOwner =
-      requiredIndex(
-        WORLD,
-        "classroomOceanSkyWorldV15.dispose();",
-        firstOwner
-      );
-
-    const residualSceneCleanup =
-      requiredIndex(
-        WORLD,
-        "scene.traverse((object) => {",
-        finalOwner
-      );
-
-    const rendererDispose =
-      requiredIndex(
-        WORLD,
-        "renderer.dispose();",
-        residualSceneCleanup
-      );
-
-    assert.ok(
-      firstOwner <
-        finalOwner &&
-      finalOwner <
-        residualSceneCleanup &&
-      residualSceneCleanup <
-        rendererDispose
-    );
-
-    assert.equal(
-      countMatches(
-        WORLD,
-        /scene\.traverse\(\(object\)\s*=>\s*\{/gu
-      ),
-      1
-    );
-  }
-);
-
-test(
-  "V21 preserves one camera-attached environmental AudioListener",
-  () => {
-    assert.equal(
-      countMatches(
-        AUDIO,
-        /new\s+THREE\.AudioListener\s*\(\s*\)/gu
-      ),
-      1
-    );
-
-    assert.equal(
-      countMatches(
-        AUDIO,
-        /camera\.add\s*\(\s*listener\s*\)/gu
-      ),
-      1
-    );
-
-    assert.equal(
-      countMatches(
-        WORLD,
-        /classroomEnvironmentalAudioV20\.unlock\s*\(\s*\)/gu
-      ),
-      1
-    );
-  }
-);
-
-test(
-  "V21 preserves final V6-V20 subsystem construction contracts",
-  () => {
-    const factories = [
-      [
-        "V6",
-        /createClassroomFinalContentV6\s*\(\{/gu
-      ],
-      [
-        "V7",
-        /createClassroomRuntimeObservabilityV7\s*\(\{/gu
-      ],
-      [
-        "V10",
-        /createClassroomCharacterVisualIntegrationV10\s*\(\{/gu
-      ],
-      [
-        "V11",
-        /createClassroomInteractionAuthorityV11\s*\(\{/gu
-      ],
-      [
-        "V12",
-        /createClassroomInteractionReplayAuditV12\s*\(\s*\)/gu
-      ],
-      [
-        "V13",
-        /createClassroomInputStateTimelineV13\s*\(\{/gu
-      ],
-      [
-        "V15",
-        /createClassroomOceanSkyWorldV15\s*\(\{/gu
-      ],
-      [
-        "V16",
-        /createClassroomOceanVistaV16\s*\(\{/gu
-      ],
-      [
-        "V17",
-        /createClassroomCargoShipLanesV17\s*\(\{/gu
-      ],
-      [
-        "V18",
-        /createClassroomSeagullFlocksV18\s*\(\{/gu
-      ],
-      [
-        "V19",
-        /createClassroomOceanAtmosphereDepthV19\s*\(\{/gu
-      ],
-      [
-        "V19A",
-        /createClassroomTeacherDeskHeadphonesV19A\s*\(\{/gu
-      ],
-      [
-        "V20",
-        /createClassroomEnvironmentalAudioV20\s*\(\{/gu
-      ]
-    ];
-
-    for (
-      const [
-        label,
-        pattern
-      ]
-      of factories
-    ) {
-      assert.equal(
-        countMatches(
-          WORLD,
-          pattern
-        ),
-        1,
-        label +
-          " construction count"
-      );
+    unlock() {
+      this.isLocked = false;
+      calls.push("unlock");
     }
+  };
 
-    const subsystemDisposers = [
-      "classroomFinalContentV6",
-      "classroomRuntimeObservabilityV7",
-      "classroomCharacterVisualIntegrationV10",
-      "classroomInteractionAuthorityV11",
-      "classroomInteractionReplayAuditV12",
-      "classroomInputStateTimelineV13",
-      "classroomOceanSkyWorldV15",
-      "classroomOceanVistaV16",
-      "classroomCargoShipLanesV17",
-      "classroomSeagullFlocksV18",
-      "classroomOceanAtmosphereDepthV19",
-      "classroomTeacherDeskHeadphonesV19A",
-      "classroomEnvironmentalAudioV20"
-    ];
+  const source = extract(
+    "const onKeyDown = (e) => {",
+    "\n    };"
+  ) + "\n};";
 
-    for (
-      const name
-      of subsystemDisposers
-    ) {
-      const pattern =
-        new RegExp(
-          name +
-            "\\.dispose\\s*\\(\\s*\\)",
-          "gu"
+  const sandbox = {
+    controls,
+    keys,
+    selectedKeyRef,
+    scene: {},
+    camera: {},
+    interactiveMeshes: [],
+    velocity: { x: 1, z: 1 },
+
+    doorInteraction: {
+      toggleFromCamera() {
+        calls.push("door");
+        return door;
+      }
+    },
+
+    headphoneInteraction: {
+      toggleFromCamera() {
+        calls.push("headphones");
+        return headphones;
+      }
+    },
+
+    pickEliteStudent() {
+      calls.push("pick");
+      return student;
+    },
+
+    intelligenceStoreRef: {
+      current: { has: key => key === student }
+    },
+
+    setDoorStatus() {},
+    setHeadphoneStatus() {},
+    setFeedbackTarget() {},
+    setInterventionError() {},
+
+    setSelectedStudentKey(key) {
+      calls.push(key === null ? "dismiss" : "select:" + key);
+    },
+
+    cameraRelativeVelocity: {
+      reset() { calls.push("velocity-reset"); }
+    },
+
+    details: {
+      requestShadeToggle(index, options) {
+        calls.push(
+          "shade:" + index + ":" + options.reducedMotion
+        );
+      }
+    },
+
+    runtimeDiagnostics: {
+      recordTransition(event) {
+        calls.push("trace:" + event);
+      }
+    },
+
+    window: {
+      matchMedia: () => ({ matches: reducedMotion })
+    }
+  };
+
+  const handler = runInNewContext(
+    source + "\nonKeyDown;",
+    sandbox,
+    { timeout: 1000 }
+  );
+
+  function press(code, repeat = false) {
+    let prevented = false;
+
+    handler({
+      code, repeat,
+      preventDefault() { prevented = true; }
+    });
+
+    return prevented;
+  }
+
+  return {
+    calls, keys, controls, selectedKeyRef, press
+  };
+}
+
+const v11 = readSource("classroomInteractionAuthorityV11.js");
+const v13 = readSource("classroomInputStateTimelineV13.js");
+const audio = readSource("classroomEnvironmentalAudioV20.js");
+
+test("Elite initializes controls and roster before diagnostics, then publishes controls after first render", () => {
+        ordered(
+          "controls = new PointerLockControls(",
+          "studentRoster = createEliteStudentRosterController({",
+          "rosterControllerRef.current = studentRoster;",
+          "runtimeDiagnostics = createEliteClassroomRuntimeDiagnostics({",
+          "const tick = () => {",
+          "startup = createEliteClassroomStartup({",
+          "tick();",
+          "controlsRef.current = controls;"
+        );
+      });
+
+test("One runtime authority exists per active domain", () => {
+        for (const token of [
+          "new THREE.WebGLRenderer(",
+          "new PointerLockControls(",
+          "studentRoster = createEliteStudentRosterController({",
+          "runtimeDiagnostics = createEliteClassroomRuntimeDiagnostics({",
+          "requestAnimationFrame(tick)",
+          "renderer.render(scene, camera);"
+        ]) {
+          once(token);
+        }
+      });
+
+test("Frame timing preserves bounded simulation and post-render observation", () => {
+        assert.deepEqual(frameEvents(), expectedFrame());
+
+        ordered(
+          "frameTimer.update();",
+          "const dt = Math.min(frameTimer.getDelta(), 0.05);",
+          "stepPlayerLocomotion({",
+          "ocean?.update(dt);",
+          "renderer.render(scene, camera);",
+          "runtimeDiagnostics?.observeFrame();"
+        );
+      });
+
+test("Active pointer-lock and document listeners have symmetric cleanup", () => {
+        for (const [event, handler] of [
+          ["keydown", "onKeyDown"],
+          ["keyup", "onKeyUp"],
+          ["blur", "onBlur"]
+        ]) {
+          once('window.addEventListener("' + event + '", ' + handler + ');');
+          once('window.removeEventListener("' + event + '", ' + handler + ');');
+        }
+
+        for (const [event, handler] of [
+          ["lock", "onLock"],
+          ["unlock", "onUnlock"]
+        ]) {
+          once('controls.addEventListener("' + event + '", ' + handler + ');');
+          once('controls?.removeEventListener("' + event + '", ' + handler + ');');
+        }
+
+        once('document.addEventListener("visibilitychange", onVisibilityChange);');
+        once('document.removeEventListener("visibilitychange", onVisibilityChange);');
+      });
+
+test("Protected Legacy V13 and V11 retain original capture-listener contracts", () => {
+        for (const [source, event, handler] of [
+          [v13, "keydown", "onKeyDown"],
+          [v13, "keyup", "onKeyUp"],
+          [v13, "blur", "onBlur"],
+          [v11, "keydown", "onKeyDown"]
+        ]) {
+          for (const action of ["add", "remove"]) {
+            const pattern = new RegExp(
+              "windowObject\\." + action +
+              'EventListener\\(\\s*"' + event +
+              '"\\s*,\\s*' + handler +
+              "\\s*,\\s*true\\s*\\)",
+              "gu"
+            );
+
+            assert.equal(count(source, pattern), 1);
+          }
+        }
+      });
+
+test("Cleanup cancels frames before releasing runtime owners", () => {
+        ordered(
+          "cancelAnimationFrame(frame);",
+          "runtimeDiagnostics?.dispose();",
+          "observer?.disconnect();",
+          "controls?.dispose();",
+          "studentRoster?.dispose();",
+          "preview?.dispose();",
+          "sky?.dispose();",
+          "renderer?.dispose();",
+          "renderer?.domElement.remove();"
+        );
+      });
+
+test("Protected V20 retains standalone camera audio-listener contract", () => {
+        assert.equal(
+          count(audio, /new\s+THREE\.AudioListener\s*\(\s*\)/gu),
+          1
         );
 
-      assert.equal(
-        countMatches(
-          WORLD,
-          pattern
-        ),
-        1,
-        name +
-          " dispose count"
-      );
-    }
-  }
-);
+        assert.equal(
+          count(audio, /camera\.add\s*\(\s*listener\s*\)/gu),
+          1
+        );
+      });
+
+test("Active subsystem construction and teardown remain singular", () => {
+        for (const [owner, factory] of [
+          ["preview", "createEliteClassroomRuntimePreview"],
+          ["sky", "createEliteClassroomSkyEnvironmentV1"],
+          ["details", "createEliteClassroomVisualDetailsE5"],
+          ["interiorFidelity", "createEliteClassroomInteriorFidelity"],
+          ["doorInteraction", "createEliteClassroomDoorInteraction"],
+          ["headphoneInteraction", "createEliteClassroomHeadphoneInteraction"],
+          ["wallClock", "createEliteClassroomWallClock"],
+          ["ocean", "createEliteClassroomOceanSurfaceV1"],
+          ["exteriorLife", "createEliteClassroomExteriorLife"],
+          ["studentRoster", "createEliteStudentRosterController"]
+        ]) {
+          once(owner + " = " + factory + "(");
+          once(owner + "?.dispose();");
+        }
+      });

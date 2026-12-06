@@ -1,158 +1,260 @@
-import assert from "node:assert/strict";
-import fs from "node:fs";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import * as THREE from "three";
 
+import {
+  getEliteRenderProfile,
+  getEliteRetroRenderSize,
+  getElitePreviewRenderSize
+} from "./eliteClassroomRenderBudgetE4.js";
 
-const sourcePath =
-  fileURLToPath(
-    new URL(
-      "./classroomPixelArtGradeV23.js",
-      import.meta.url
-    )
-  );
+import {
+  getEliteClassroomPalette
+} from "./eliteClassroomVisualPalette.js";
 
+import {
+  createEliteClassroomRuntimePreview
+} from "./eliteClassroomRuntimePreview.js";
 
-function readSource() {
-  return fs
-    .readFileSync(
-      sourcePath,
-      "utf8"
-    )
-    .replace(
-      /\r\n/g,
-      "\n"
-    );
+import {
+  createEliteClassroomVisualDetailsE5
+} from "./eliteClassroomVisualDetailsE5.js";
+
+import {
+  createEliteClassroomSkyEnvironmentV1
+} from "./eliteClassroomSkyEnvironmentV1.js";
+
+import {
+  createEliteClassroomOceanSurfaceV1
+} from "./eliteClassroomOceanSurfaceV1.js";
+
+function source(name) {
+  return readFileSync(
+    new URL("./" + name, import.meta.url),
+    "utf8"
+  ).replace(/\r\n/g, "\n");
 }
 
+const world = source("EliteClassroomPreviewWorld.jsx");
 
-function readProfileRegion() {
-  const source =
-    readSource();
+function once(token) {
+  assert.equal(world.split(token).length - 1, 1, token);
+}
 
-  const start =
-    source.indexOf(
-      "const CLASSROOM_PIXEL_ART_GRADE_V23_PROFILE"
-    );
+function ordered(...tokens) {
+  let index = -1;
 
-  const end =
-    source.indexOf(
-      "const CLASSROOM_PIXEL_ART_GRADE_V23_PALETTE",
-      start
-    );
+  for (const token of tokens) {
+    const next = world.indexOf(token, index + 1);
+    assert.ok(next > index, token);
+    index = next;
+  }
+}
 
-  assert.ok(
-    start >= 0
-  );
+function region(startToken, endToken, includeEnd = false) {
+  const start = world.indexOf(startToken);
+  const end = world.indexOf(endToken, start + startToken.length);
 
-  assert.ok(
-    end > start
-  );
+  assert.ok(start >= 0 && end > start, startToken);
 
-  return source.slice(
+  return world.slice(
     start,
-    end
+    includeEnd ? end + endToken.length : end
   );
 }
 
+function lightRig(t, mode = "retro", scene = new THREE.Scene()) {
+  const palette = getEliteClassroomPalette(mode);
 
-test(
-  "CW08 V23 default profile uses the clean baseline grade",
-  () => {
-    const profile =
-      readProfileRegion();
+  const code = region(
+    "light = new THREE.Group();",
+    "scene.add(light);",
+    true
+  );
 
-    assert.match(
-      profile,
-      /CW08_CLEAN_BASELINE_GRADE/u
-    );
+  const light = runInNewContext(
+    "let light;\n" + code + "\nlight;",
+    { THREE, palette, scene },
+    { timeout: 1000 }
+  );
 
-    assert.match(
-      profile,
-      /red\s*:\s*64\s*,/u
-    );
+  const hemi = light.children.find(x => x.isHemisphereLight);
+  const sun = light.children.find(x => x.isDirectionalLight);
 
-    assert.match(
-      profile,
-      /green\s*:\s*64\s*,/u
-    );
+  assert.ok(hemi && sun);
 
-    assert.match(
-      profile,
-      /blue\s*:\s*64\b/u
-    );
+  t.after(() => {
+    if (light.parent) {
+      sun.shadow.dispose();
+      light.removeFromParent();
+    }
+  });
 
-    assert.match(
-      profile,
-      /saturation\s*:\s*1\.00\s*,/u
-    );
+  return { scene, palette, light, hemi, sun };
+}
 
-    assert.match(
-      profile,
-      /contrast\s*:\s*1\.00\s*,/u
-    );
+function disposeActualLight(s) {
+  const code = world.match(
+    /if \(light\) \{\s*light\.traverse\(\(object\) => \{[\s\S]*?scene\.remove\(light\);\s*\}/
+  );
 
-    assert.match(
-      profile,
-      /edgeStrength\s*:\s*0\s*,/u
-    );
+  assert.ok(code, "Actual light teardown required");
 
-    assert.match(
-      profile,
-      /ditherStrength\s*:\s*0\b/u
+  runInNewContext(
+    code[0],
+    { light: s.light, scene: s.scene },
+    { timeout: 1000 }
+  );
+}
+
+function rendererSettings(mode = "retro") {
+  const palette = getEliteClassroomPalette(mode);
+  const renderer = {
+    shadowMap: {},
+    setPixelRatio(value) {
+      this.pixelRatio = value;
+    }
+  };
+
+  const code = region(
+    "renderer.setPixelRatio(1);",
+    "Object.assign(renderer.domElement.style"
+  );
+
+  runInNewContext(
+    code,
+    { renderer, THREE, palette },
+    { timeout: 1000 }
+  );
+
+  return renderer;
+}
+
+function roomFixture(t, mode = "retro") {
+  const scene = new THREE.Scene();
+  const palette = getEliteClassroomPalette(mode);
+
+  let room, details;
+
+  t.after(() => {
+    details?.dispose();
+    room?.dispose();
+  });
+
+  room = createEliteClassroomRuntimePreview({ scene, palette });
+  details = createEliteClassroomVisualDetailsE5({ scene, palette });
+
+  return { scene, palette, room, details };
+}
+
+function skyFixture(t, mode = "retro", scene = new THREE.Scene()) {
+  const sky = createEliteClassroomSkyEnvironmentV1({
+    scene, mode
+  });
+
+  t.after(() => sky.dispose());
+
+  return { scene, sky };
+}
+
+function mesh(s, name) {
+  const result = s.scene.getObjectByName(name);
+  assert.ok(result?.isMesh, name);
+  return result;
+}
+
+const visualOwners = [
+  "eliteClassroomRuntimePreview.js",
+  "eliteClassroomWallShell.js",
+  "eliteClassroomFurnitureV1.js",
+  "eliteClassroomVisualDetailsE5.js",
+  "eliteClassroomInteriorFidelity.js",
+  "eliteClassroomOceanSurfaceV1.js",
+  "eliteClassroomExteriorLife.js"
+];
+
+function noRendererWrites() {
+  for (const name of visualOwners) {
+    assert.doesNotMatch(
+      source(name),
+      /renderer\.(?:shadowMap|toneMapping|outputColorSpace)/
     );
   }
-);
+}
 
-
-test(
-  "CW08 V23 removes the previous aggressive grade defaults",
-  () => {
-    const profile =
-      readProfileRegion();
-
+function noAdditionalLightRig() {
+  for (const name of visualOwners) {
     assert.doesNotMatch(
-      profile,
-      /edgeStrength\s*:\s*0\.08/u
-    );
-
-    assert.doesNotMatch(
-      profile,
-      /ditherStrength\s*:\s*0\.0015/u
-    );
-
-    assert.doesNotMatch(
-      profile,
-      /red\s*:\s*18\s*,\s*green\s*:\s*18\s*,\s*blue\s*:\s*16/u
+      source(name),
+      /new THREE\.(?:Hemisphere|Directional|Point|Spot|Ambient)Light\(/
     );
   }
-);
+}
 
+function checkProfiles() {
+  const retro = getEliteRenderProfile("");
+  const hd = getEliteRenderProfile("?cwEliteRender=hd");
 
-test(
-  "CW08 V23 keeps the existing render-target shader architecture",
-  () => {
-    const source =
-      readSource();
+  assert.equal(retro.id, "retro");
+  assert.equal(retro.antialias, false);
+  assert.equal(retro.imageRendering, "pixelated");
 
-    assert.match(
-      source,
-      /ShaderMaterial/u
-    );
+  assert.equal(hd.id, "hd");
+  assert.equal(hd.antialias, true);
+  assert.equal(hd.imageRendering, "auto");
 
-    assert.match(
-      source,
-      /setRenderTarget/u
-    );
+  assert.deepEqual(
+    getEliteRetroRenderSize(1920, 1080),
+    { width: 640, height: 360 }
+  );
 
-    assert.match(
-      source,
-      /renderer\.render/u
-    );
+  assert.deepEqual(
+    getElitePreviewRenderSize(1920, 1080),
+    { width: 1280, height: 720 }
+  );
+}
 
-    assert.match(
-      source,
-      /colorspace_fragment/u
-    );
-  }
-);
+function checkLocomotion() {
+  ordered(
+    "createThreeCameraMovementInput(keys)",
+    "stepPlayerLocomotion({",
+    "resolvePlayerCollision({",
+    "resolveVelocityAfterCollision({"
+  );
+
+  assert.doesNotMatch(world, /stepPlayerMovement\(\{/);
+}
+
+test("Active default profile preserves bounded Retro presentation", () => {
+  checkProfiles();
+
+  const r = rendererSettings("retro");
+
+  assert.equal(r.pixelRatio, 1);
+  assert.equal(r.toneMappingExposure, 0.96);
+});
+
+test("Active renderer does not reintroduce retired shader grading", () => {
+  assert.doesNotMatch(
+    world,
+    /new THREE\.(?:WebGLRenderTarget|ShaderMaterial)\(/
+  );
+
+  assert.doesNotMatch(
+    world,
+    /renderer\.setRenderTarget\(/
+  );
+});
+
+test("One direct scene-render call owns presentation", () => {
+  once("new THREE.WebGLRenderer(");
+  once("renderer.render(scene, camera);");
+  once("requestAnimationFrame(tick)");
+
+  ordered(
+    "renderer.render(scene, camera);",
+    "runtimeDiagnostics?.observeFrame();"
+  );
+});

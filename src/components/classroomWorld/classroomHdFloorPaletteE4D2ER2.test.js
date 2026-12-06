@@ -1,47 +1,154 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import * as THREE from "three";
 
-const source = readFileSync(
-  new URL("./classroom64BitVisualUpgrade.js", import.meta.url),
-  "utf8"
-);
+import {
+  createEliteClassroomRuntimePreview
+} from "./eliteClassroomRuntimePreview.js";
 
-const start = source.indexOf("function createFloorTexture(");
-const end = source.indexOf("function createExteriorTexture(", start);
+import {
+  getEliteClassroomPalette
+} from "./eliteClassroomVisualPalette.js";
 
-test("E4D2E-R2 uses the refined floor palette", () => {
-  assert.ok(start >= 0);
-  assert.ok(end > start);
+function fixture(t, mode = "hd") {
+  const scene = new THREE.Scene();
+  const palette = getEliteClassroomPalette(mode);
 
-  const floor = source.slice(start, end);
+  const runtime = createEliteClassroomRuntimePreview({
+    scene, palette
+  });
 
-  for (const color of [
-    "#c2bbb0",
-    "#c6bfb4",
-    "#bdb6ab",
-    "rgba(91,85,76,0.025)",
-    "rgba(255,245,232,0.02)",
-    "rgba(92,89,82,0.015)"
-  ]) {
-    assert.ok(floor.includes(color), `Missing palette: ${color}`);
+  t.after(() => runtime.dispose());
+
+  const floor = scene.getObjectByName("elite-floor");
+
+  assert.ok(floor?.isMesh);
+  if (mode === "hd") {
+    assert.equal(floor.material.map, null);
+  } else {
+    assert.equal(mode, "retro");
+    assert.ok(floor.material.map?.isTexture);
+  }
+
+  return {
+    scene, palette, runtime,
+    floor,
+    material: floor.material,
+    texture: floor.material.map
+  };
+}
+
+test("Elite HD and Retro retain distinct canonical floor palettes", t => {
+  const hd = fixture(t, "hd");
+  const retro = fixture(t, "retro");
+
+  assert.equal(hd.material.color.getHex(), 0xd4cfc3);
+  assert.equal(retro.material.color.getHex(), 0xb79a76);
+
+  for (const s of [hd, retro]) {
+    assert.equal(
+      s.material.color.getHex(),
+      s.palette.colors.floor
+    );
+
+    assert.equal(s.material.roughness, 0.87);
+    assert.equal(s.material.metalness, 0);
+
+    assert.equal(s.floor.receiveShadow, true);
+    assert.equal(s.floor.castShadow, false);
+
+    assert.equal(s.floor.userData.interactionExcluded, true);
+    if (s.palette.id === "hd") {
+      assert.equal(s.texture, null);
+    } else {
+      assert.ok(s.texture?.isTexture);
+    }
   }
 });
 
-test("E4D2E-R2 preserves existing floor contracts", () => {
-  const floor = source.slice(start, end);
+test("Floor resources are independently owned and disposed once", t => {
+  const a = fixture(t, "retro");
+  const b = fixture(t, "retro");
 
-  assert.match(floor, /const\s+tile\s*=\s*128\s*;/);
-  assert.match(floor, /repeatX:\s*2\b/);
-  assert.match(floor, /repeatY:\s*2\b/);
+  const resources = [
+    a.floor.geometry,
+    a.material,
+    a.texture
+  ];
 
-  assert.match(
-    source,
-    /const\s+floorMaterial[\s\S]{0,520}?roughness:\s*0\.68\b/
+  const counts = new Map();
+
+  for (const resource of resources) {
+    counts.set(resource, 0);
+
+    resource.addEventListener("dispose", () => {
+      counts.set(resource, counts.get(resource) + 1);
+    });
+  }
+
+  assert.notEqual(a.floor.geometry, b.floor.geometry);
+  assert.notEqual(a.material, b.material);
+  assert.notEqual(a.texture, b.texture);
+
+  a.runtime.dispose();
+  a.runtime.dispose();
+
+  for (const count of counts.values()) {
+    assert.equal(count, 1);
+  }
+
+  assert.equal(a.scene.children.length, 0);
+
+  assert.equal(
+    b.scene.getObjectByName("elite-floor"),
+    b.floor
   );
 
-  assert.match(
-    source,
-    /floor\.position\.y\s*=\s*0\.008/
+  assert.equal(b.material.map, b.texture);
+
+  const hd = fixture(t, "hd");
+  const hdOther = fixture(t, "hd");
+
+  assert.equal(hd.texture, null);
+  assert.equal(hdOther.texture, null);
+
+  assert.notEqual(
+    hd.floor.geometry,
+    hdOther.floor.geometry
+  );
+
+  assert.notEqual(
+    hd.material,
+    hdOther.material
+  );
+
+  let hdGeometryDisposals = 0;
+  let hdMaterialDisposals = 0;
+  let otherMaterialDisposals = 0;
+
+  hd.floor.geometry.addEventListener("dispose", () => {
+    hdGeometryDisposals++;
+  });
+
+  hd.material.addEventListener("dispose", () => {
+    hdMaterialDisposals++;
+  });
+
+  hdOther.material.addEventListener("dispose", () => {
+    otherMaterialDisposals++;
+  });
+
+  hd.runtime.dispose();
+  hd.runtime.dispose();
+
+  assert.equal(hdGeometryDisposals, 1);
+  assert.equal(hdMaterialDisposals, 1);
+  assert.equal(otherMaterialDisposals, 0);
+
+  assert.equal(hd.scene.children.length, 0);
+
+  assert.equal(
+    hdOther.scene.getObjectByName("elite-floor"),
+    hdOther.floor
   );
 });

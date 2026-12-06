@@ -446,94 +446,75 @@ test(
   }
 );
 
-test(
-  "V47 world lifecycle keeps Retro before V47 while V46 hydrates lazily",
-  () => {
-    const source =
-      fs.readFileSync(
-        new URL(
-          "./ClassroomWorld.jsx",
-          import.meta.url
-        ),
-        "utf8"
-      );
+async function makeEliteDecorFixture(t) {
+  const { createEliteClassroomRuntimePreview } =
+    await import("./eliteClassroomRuntimePreview.js");
 
-    const retro =
-      source.indexOf(
-        "const classroomRetroCompositionV4"
-      );
+  const { createEliteClassroomVisualDetailsE5 } =
+    await import("./eliteClassroomVisualDetailsE5.js");
 
-    const v47 =
-      source.indexOf(
-        "const classroomDeskSurfacePropsV47"
-      );
+  const { createEliteClassroomInteriorFidelity } =
+    await import("./eliteClassroomInteriorFidelity.js");
 
-    assert.ok(
-      retro >= 0
-    );
+  const { getEliteClassroomPalette } =
+    await import("./eliteClassroomVisualPalette.js");
 
-    /*
-     * V47 owns desk-surface enhancement and depends
-     * on RetroCompositionV4's semantic desk anchor.
-     *
-     * It no longer depends on eager V46 creation.
-     */
-    assert.ok(
-      v47 > retro
-    );
+  const scene = new THREE.Scene();
+  const palette = getEliteClassroomPalette("retro");
 
-    /*
-     * V42-V46 are intentionally zero-population-safe
-     * and hydrate only after V10 exposes sprites.
-     */
-    assert.ok(
-      source.includes(
-        "let classroomCharacterFirstPersonStagingV46 = null"
-      )
-    );
+  let room, details, fidelity;
 
-    assert.ok(
-      source.includes(
-        "function ensureCharacterVisualPolishV42ToV46()"
-      )
-    );
+  t.after(() => {
+    fidelity?.dispose();
+    details?.dispose();
+    room?.dispose();
+  });
 
-    const retroTick =
-      source.indexOf(
-        "classroomRetroCompositionV4.tick(camera, timestamp);"
-      );
+  room = createEliteClassroomRuntimePreview({ scene, palette });
+  details = createEliteClassroomVisualDetailsE5({ scene, palette });
+  fidelity = createEliteClassroomInteriorFidelity({ scene, palette });
 
-    const v47Tick =
-      source.indexOf(
-        "classroomDeskSurfacePropsV47.tick();"
-      );
+  return { scene, room, details, fidelity };
+}
 
-    /*
-     * Retro owner updates its instance matrices before
-     * V47 consumes the canonical desk surface.
-     */
-    assert.ok(
-      retroTick >= 0
-    );
 
-    assert.ok(
-      v47Tick > retroTick
-    );
+test("Elite desk detail ownership preserves canonical furniture", async t => {
+  const s = await makeEliteDecorFixture(t);
 
-    assert.ok(
-      source.includes(
-        "classroomDeskSurfacePropsV47.dispose();"
-      )
-    );
+  const desks = s.scene.getObjectByName("elite-desktops");
 
-    /*
-     * V46 may never materialize for an empty roster,
-     * so cleanup must remain optional.
-     */
-    assert.ok(
-      source.includes(
-        "classroomCharacterFirstPersonStagingV46?.dispose();"
-      )
-    );
+  assert.equal(desks.isInstancedMesh, true);
+  assert.equal(desks.count, 15);
+
+  assert.equal(s.room.getSnapshot().deskCount, 15);
+  assert.equal(s.room.getSnapshot().chairCount, 30);
+
+  const geometry = desks.geometry;
+  const matrices = Array.from(desks.instanceMatrix.array);
+
+  const aprons = s.fidelity.root.children
+    .flatMap(mesh => mesh.userData.partIds)
+    .filter(id => /^desk-apron-\d+$/.test(id));
+
+  assert.deepEqual(
+    aprons.sort(),
+    Array.from({ length: 15 }, (_, i) => "desk-apron-" + i).sort()
+  );
+
+  for (const mesh of s.fidelity.root.children) {
+    assert.equal(mesh.isInstancedMesh, true);
+    assert.equal(mesh.userData.interactionExcluded, true);
   }
-);
+
+  s.fidelity.dispose();
+
+  assert.equal(s.fidelity.root.parent, null);
+  assert.equal(desks.geometry, geometry);
+
+  assert.deepEqual(
+    Array.from(desks.instanceMatrix.array),
+    matrices
+  );
+
+  assert.equal(s.scene.getObjectByName("elite-desktops"), desks);
+});

@@ -137,22 +137,82 @@ test("V38 has one construction traversal and no duplicate engine",()=>{
   for (const re of forbidden) assert.equal(re.test(s),false);
 });
 
-test("V38 leaves ExteriorDepthV2 as sole runtime parallax authority",()=>{
-  const world=source("ClassroomWorld.jsx"), v2=source("classroomExteriorDepthV2.js");
-  assert.equal(world.split("classroomExteriorDepthV2.update(camera);").length-1,1);
-  assert.equal(world.includes("classroomExteriorDepthArtV38.tick("),false);
-  assert.equal(world.includes("classroomExteriorDepthArtV38.update("),false);
-  assert.equal(v2.includes(".parallax"),true);
-  assert.equal(v2.includes("function update("),true);
-  assert.equal(v2.includes("mesh.raycast"),true);
+test("Protected V2 retains its independent parallax contract while Elite owns active exterior updates", () => {
+  const v2 = source("classroomExteriorDepthV2.js");
+  const world = source("EliteClassroomPreviewWorld.jsx");
+
+  assert.ok(v2.includes(".parallax"));
+  assert.ok(v2.includes("function update("));
+  assert.ok(v2.includes("mesh.raycast"));
+
+  assert.equal(world.split("ocean?.update(dt);").length - 1, 1);
+  assert.equal(world.split("exteriorLife?.update(dt);").length - 1, 1);
+  assert.equal(world.split("renderer.render(scene, camera);").length - 1, 1);
+
+  assert.doesNotMatch(
+    world,
+    /createClassroomExteriorDepthArtV38\(|classroomExteriorDepthV2\.update\(/
+  );
 });
 
-test("V38 world lifecycle is construction-only",()=>{
-  const world=source("ClassroomWorld.jsx");
-  assert.equal(world.split("createClassroomExteriorDepthArtV38({").length-1,1);
-  assert.equal(world.split("classroomExteriorDepthArtV38.dispose();").length-1,1);
-  const a=world.indexOf("classroomExteriorDepthArtV38.dispose();");
-  const b=world.indexOf("classroomCharacterDepthOcclusionPolishV37.dispose();");
-  assert.ok(a>=0 && b>=0 && a<b);
-  assert.equal(world.split(".intersectObjects(interactiveMeshes, false)").length-1,1);
+test("Elite exterior owners preserve sky authority and release resources", async t => {
+  const { createEliteClassroomSkyEnvironmentV1 } =
+    await import("./eliteClassroomSkyEnvironmentV1.js");
+
+  const { createEliteClassroomOceanSurfaceV1 } =
+    await import("./eliteClassroomOceanSurfaceV1.js");
+
+  const { createEliteClassroomExteriorLife } =
+    await import("./eliteClassroomExteriorLife.js");
+
+  const { getEliteClassroomPalette } =
+    await import("./eliteClassroomVisualPalette.js");
+
+  const scene = new THREE.Scene();
+
+  let sky, ocean, life;
+
+  t.after(() => {
+    life?.dispose();
+    ocean?.dispose();
+    sky?.dispose();
+  });
+
+  sky = createEliteClassroomSkyEnvironmentV1({
+    scene, mode: "retro"
+  });
+
+  ocean = createEliteClassroomOceanSurfaceV1({
+    scene, mode: "retro"
+  });
+
+  life = createEliteClassroomExteriorLife({
+    scene,
+    palette: getEliteClassroomPalette("retro"),
+    ocean
+  });
+
+  const fog = scene.fog;
+  const texture = sky.texture;
+
+  assert.equal(life.getSnapshot().ships, 3);
+  assert.equal(life.getSnapshot().birds, 6);
+
+  for (let i = 0; i < 30; i++) {
+    ocean.update(0.05);
+    life.update(0.05);
+  }
+
+  assert.equal(scene.fog, fog);
+  assert.equal(scene.background, texture);
+  assert.equal(scene.environment, texture);
+
+  life.dispose();
+  ocean.dispose();
+  sky.dispose();
+
+  assert.equal(scene.children.length, 0);
+  assert.equal(scene.background, null);
+  assert.equal(scene.environment, null);
+  assert.equal(scene.fog, null);
 });

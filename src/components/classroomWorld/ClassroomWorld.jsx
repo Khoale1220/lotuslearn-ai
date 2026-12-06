@@ -230,7 +230,7 @@ function createStudentHudRows(student) {
     .filter(
       (field) =>
         field !== "studentKey" &&
-        field !== "displayLabel"
+        field !== "safeLabel"
     )
     .map((field) => ({
       field,

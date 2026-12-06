@@ -732,73 +732,78 @@ test(
   }
 );
 
-test(
-  "V49 World integration follows V48 and disposes in reverse order",
-  () => {
-    const source =
-      fs.readFileSync(
-        new URL(
-          "./ClassroomWorld.jsx",
-          import.meta.url
-        ),
-        "utf8"
-      );
+async function makeEliteDecorFixture(t) {
+  const { createEliteClassroomRuntimePreview } =
+    await import("./eliteClassroomRuntimePreview.js");
 
-    const v48Construction =
-      source.indexOf(
-        "const classroomBackpackWallStorytellingV48"
-      );
+  const { createEliteClassroomVisualDetailsE5 } =
+    await import("./eliteClassroomVisualDetailsE5.js");
 
-    const v49Construction =
-      source.indexOf(
-        "const classroomEnvironmentalStoryDensityV49"
-      );
+  const { createEliteClassroomInteriorFidelity } =
+    await import("./eliteClassroomInteriorFidelity.js");
 
-    assert.ok(
-      v48Construction >= 0
-    );
+  const { getEliteClassroomPalette } =
+    await import("./eliteClassroomVisualPalette.js");
 
-    assert.ok(
-      v49Construction >
-      v48Construction
-    );
+  const scene = new THREE.Scene();
+  const palette = getEliteClassroomPalette("retro");
 
-    const v48Tick =
-      source.indexOf(
-        "classroomBackpackWallStorytellingV48.tick();"
-      );
+  let room, details, fidelity;
 
-    const v49Tick =
-      source.indexOf(
-        "classroomEnvironmentalStoryDensityV49.tick();"
-      );
+  t.after(() => {
+    fidelity?.dispose();
+    details?.dispose();
+    room?.dispose();
+  });
 
-    assert.ok(
-      v48Tick >= 0
-    );
+  room = createEliteClassroomRuntimePreview({ scene, palette });
+  details = createEliteClassroomVisualDetailsE5({ scene, palette });
+  fidelity = createEliteClassroomInteriorFidelity({ scene, palette });
 
-    assert.ok(
-      v49Tick >
-      v48Tick
-    );
+  return { scene, room, details, fidelity };
+}
 
-    const v49Dispose =
-      source.indexOf(
-        "classroomEnvironmentalStoryDensityV49.dispose();"
-      );
 
-    const v48Dispose =
-      source.indexOf(
-        "classroomBackpackWallStorytellingV48.dispose();"
-      );
+test("Elite interior storytelling has bounded owned resources", async t => {
+  const s = await makeEliteDecorFixture(t);
 
-    assert.ok(
-      v49Dispose >= 0
-    );
+  const snapshot = s.fidelity.getSnapshot();
 
-    assert.ok(
-      v48Dispose >
-      v49Dispose
+  assert.equal(snapshot.meshCount, 4);
+  assert.equal(snapshot.instanceCount, 42);
+
+  const meshes = s.fidelity.root.children;
+  const ids = meshes.flatMap(mesh => mesh.userData.partIds);
+
+  assert.equal(new Set(ids).size, 42);
+
+  for (const prefix of [
+    "board-frame-", "notice-left-", "notice-right-"
+  ]) {
+    assert.equal(
+      ids.filter(id => id.startsWith(prefix)).length,
+      4
     );
   }
-);
+
+  const ownedGeometry = meshes[0].geometry;
+
+  assert.ok(meshes.every(mesh => mesh.geometry === ownedGeometry));
+
+  const board = s.scene.getObjectByName("elite-blackboard");
+  const boardGeometry = board.geometry;
+
+  let ownedDisposals = 0;
+  let borrowedDisposals = 0;
+
+  ownedGeometry.addEventListener("dispose", () => ownedDisposals++);
+  boardGeometry.addEventListener("dispose", () => borrowedDisposals++);
+
+  s.fidelity.dispose();
+  s.fidelity.dispose();
+
+  assert.equal(ownedDisposals, 1);
+  assert.equal(borrowedDisposals, 0);
+  assert.equal(s.fidelity.root.parent, null);
+  assert.equal(s.scene.getObjectByName("elite-blackboard"), board);
+});

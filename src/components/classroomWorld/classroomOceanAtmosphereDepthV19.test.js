@@ -1,351 +1,213 @@
-import assert from "node:assert/strict";
 import test from "node:test";
+import assert from "node:assert/strict";
 import * as THREE from "three";
 
 import {
-  CLASSROOM_OCEAN_ATMOSPHERE_DEPTH_V19_PROFILE,
-  createClassroomOceanAtmosphereDepthV19
-} from "./classroomOceanAtmosphereDepthV19.js";
+  ELITE_SKY_PROFILE,
+  createEliteClassroomSkyEnvironmentV1
+} from "./eliteClassroomSkyEnvironmentV1.js";
 
-function createFixture() {
-  const scene =
-    new THREE.Scene();
+import {
+  createEliteClassroomOceanSurfaceV1
+} from "./eliteClassroomOceanSurfaceV1.js";
 
-  const camera =
-    new THREE.PerspectiveCamera(
-      70,
-      16 / 9,
-      0.1,
-      80
-    );
+import {
+  createEliteClassroomExteriorLife
+} from "./eliteClassroomExteriorLife.js";
 
-  const oceanWorld = {
-    getSnapshot() {
-      return Object.freeze({
-        oceanY: -3
-      });
-    }
-  };
+import {
+  getEliteClassroomPalette
+} from "./eliteClassroomVisualPalette.js";
 
-  return {
+function fixture(t, mode = "retro") {
+  const scene = new THREE.Scene();
+
+  const sky = createEliteClassroomSkyEnvironmentV1({
+    scene, mode
+  });
+
+  t.after(() => sky.dispose());
+
+  return { scene, sky };
+}
+
+test("Sky pixels are deterministic within a mode and preserve mode distinction", t => {
+  const a = fixture(t);
+  const b = fixture(t);
+  const hd = fixture(t, "hd");
+
+  assert.deepEqual(
+    a.sky.texture.image.data,
+    b.sky.texture.image.data
+  );
+
+  assert.notEqual(
+    a.sky.texture,
+    b.sky.texture
+  );
+
+  assert.notDeepEqual(
+    a.sky.texture.image.data,
+    hd.sky.texture.image.data
+  );
+});
+
+test("Atmosphere is a texture environment without atmospheric mesh allocations", t => {
+  const { scene, sky } = fixture(t);
+
+  assert.equal(scene.children.length, 0);
+  assert.equal(scene.background, sky.texture);
+  assert.equal(scene.environment, sky.texture);
+
+  assert.equal(sky.texture.isDataTexture, true);
+  assert.equal(sky.texture.image.width, 512);
+  assert.equal(sky.texture.image.height, 256);
+
+  assert.equal(
+    sky.texture.mapping,
+    THREE.EquirectangularReflectionMapping
+  );
+
+  assert.equal(
+    sky.texture.colorSpace,
+    THREE.SRGBColorSpace
+  );
+
+  assert.equal(sky.texture.generateMipmaps, false);
+  assert.equal(sky.texture.wrapS, THREE.RepeatWrapping);
+
+  const data = sky.texture.image.data;
+
+  for (let i = 3; i < data.length; i += 4) {
+    assert.equal(data[i], 255);
+  }
+
+  assert.equal(scene.fog.near, ELITE_SKY_PROFILE.fogNear);
+  assert.equal(scene.fog.far, ELITE_SKY_PROFILE.fogFar);
+});
+
+test("Ocean and exterior animation do not replace sky or fog authority", t => {
+  const { scene, sky } = fixture(t);
+
+  const fog = scene.fog;
+  const background = scene.background;
+  const environment = scene.environment;
+  const intensity = scene.environmentIntensity;
+
+  const ocean = createEliteClassroomOceanSurfaceV1({
     scene,
-    camera,
-    oceanWorld
-  };
-}
+    mode: "retro"
+  });
 
-function compact(
-  snapshot
-) {
-  return {
-    clouds:
-      snapshot.clouds.map(
-        (item) => [
-          item.index,
-          Number(
-            item.x.toFixed(7)
-          ),
-          Number(
-            item.y.toFixed(7)
-          ),
-          Number(
-            item.z.toFixed(7)
-          )
-        ]
-      ),
+  let life;
 
-    whitecaps:
-      snapshot.whitecaps.map(
-        (item) => [
-          item.index,
-          Number(
-            item.x.toFixed(7)
-          ),
-          Number(
-            item.y.toFixed(7)
-          ),
-          Number(
-            item.z.toFixed(7)
-          ),
-          Number(
-            item.opacity.toFixed(7)
-          )
-        ]
-      ),
-
-    glints:
-      snapshot.glints.map(
-        (item) => [
-          item.index,
-          Number(
-            item.x.toFixed(7)
-          ),
-          Number(
-            item.y.toFixed(7)
-          ),
-          Number(
-            item.z.toFixed(7)
-          ),
-          Number(
-            item.opacity.toFixed(7)
-          )
-        ]
-      )
-  };
-}
-
-test(
-  "V19 creates deterministic ocean atmospheric depth layers",
-  () => {
-    const fixture =
-      createFixture();
-
-    const system =
-      createClassroomOceanAtmosphereDepthV19({
-        ...fixture,
-        documentObject: null
-      });
-
-    const snapshot =
-      system.getSnapshot();
-
-    assert.equal(
-      snapshot.hazePanelCount,
-      4
-    );
-
-    assert.equal(
-      snapshot.cloudCount,
-      9
-    );
-
-    assert.equal(
-      snapshot.whitecapCount,
-      36
-    );
-
-    assert.equal(
-      snapshot.horizonGlintCount,
-      12
-    );
-
-    assert.equal(
-      snapshot.oceanY,
-      -3
-    );
-
-    assert.equal(
-      snapshot.visualOnly,
-      true
-    );
-
-    assert.equal(
-      snapshot.deterministic,
-      true
-    );
-
-    assert.equal(
-      snapshot.globalFogMutations,
-      0
-    );
-
-    assert.equal(
-      CLASSROOM_OCEAN_ATMOSPHERE_DEPTH_V19_PROFILE
-        .interactionAuthorityMutations,
-      0
-    );
-
-    system.dispose();
-  }
-);
-
-test(
-  "V19 reproduces identical atmosphere state for identical timelines",
-  () => {
-    const fixtureA =
-      createFixture();
-
-    const fixtureB =
-      createFixture();
-
-    const systemA =
-      createClassroomOceanAtmosphereDepthV19({
-        ...fixtureA,
-        documentObject: null
-      });
-
-    const systemB =
-      createClassroomOceanAtmosphereDepthV19({
-        ...fixtureB,
-        documentObject: null
-      });
-
-    const sequence = [
-      0.016,
-      0.033,
-      0.016,
-      0.050,
-      0.025,
-      0.041,
-      0.016
-    ];
-
-    for (
-      const deltaSeconds
-      of sequence
-    ) {
-      systemA.tick({
-        deltaSeconds
-      });
-
-      systemB.tick({
-        deltaSeconds
-      });
-    }
-
-    assert.deepEqual(
-      compact(
-        systemA.getSnapshot()
-      ),
-      compact(
-        systemB.getSnapshot()
-      )
-    );
-
-    systemA.dispose();
-    systemB.dispose();
-  }
-);
-
-test(
-  "V19 atmospheric objects never participate in interaction raycasts",
-  () => {
-    const fixture =
-      createFixture();
-
-    const system =
-      createClassroomOceanAtmosphereDepthV19({
-        ...fixture,
-        documentObject: null
-      });
-
-    const objects =
-      fixture.scene.children.filter(
-        (object) =>
-          object.userData
-            ?.cw06OceanAtmosphereV19
-      );
-
-    assert.equal(
-      objects.length,
-      61
-    );
-
-    for (const object of objects) {
-      assert.equal(
-        object.userData
-          .visualOnly,
-        true
-      );
-
-      assert.equal(
-        object.userData
-          .interactionExcluded,
-        true
-      );
-
-      const hits = [];
-
-      object.raycast(
-        new THREE.Raycaster(),
-        hits
-      );
-
-      assert.equal(
-        hits.length,
-        0
-      );
-    }
-
-    system.dispose();
-  }
-);
-
-test(
-  "V19 does not mutate scene fog",
-  () => {
-    const fixture =
-      createFixture();
-
-    const originalFog =
-      new THREE.Fog(
-        0x17151f,
-        12,
-        24
-      );
-
-    fixture.scene.fog =
-      originalFog;
-
-    const system =
-      createClassroomOceanAtmosphereDepthV19({
-        ...fixture,
-        documentObject: null
-      });
-
-    assert.equal(
-      fixture.scene.fog,
-      originalFog
-    );
-
-    system.tick({
-      deltaSeconds: 0.05
+  try {
+    life = createEliteClassroomExteriorLife({
+      scene,
+      palette: getEliteClassroomPalette("retro"),
+      ocean
     });
 
-    assert.equal(
-      fixture.scene.fog,
-      originalFog
-    );
+    for (let i = 0; i < 100; i++) {
+      ocean.update(0.05);
+      life.update(0.05);
+    }
 
-    system.dispose();
-
-    assert.equal(
-      fixture.scene.fog,
-      originalFog
-    );
+    assert.equal(scene.fog, fog);
+    assert.equal(scene.background, background);
+    assert.equal(scene.environment, environment);
+    assert.equal(scene.environmentIntensity, intensity);
+    assert.equal(scene.background, sky.texture);
+  } finally {
+    life?.dispose();
+    ocean.dispose();
   }
-);
 
-test(
-  "V19 dispose removes every atmosphere object",
-  () => {
-    const fixture =
-      createFixture();
+  assert.equal(scene.children.length, 0);
+  assert.equal(scene.fog, fog);
+  assert.equal(scene.environment, sky.texture);
+});
 
-    const system =
-      createClassroomOceanAtmosphereDepthV19({
-        ...fixture,
-        documentObject: null
-      });
+test("Sky disposal and remount restore previous scene ownership", () => {
+  const scene = new THREE.Scene();
 
-    assert.equal(
-      fixture.scene.children.filter(
-        (object) =>
-          object.userData
-            ?.cw06OceanAtmosphereV19
-      ).length,
-      61
+  const original = {
+    background: new THREE.Color(0x123456),
+    environment: new THREE.Texture(),
+    fog: new THREE.Fog(0x334455, 2, 80),
+    environmentIntensity: 0.43
+  };
+
+  Object.assign(scene, original);
+
+  let first;
+  let second;
+
+  try {
+    first = createEliteClassroomSkyEnvironmentV1({
+      scene,
+      mode: "retro"
+    });
+
+    let disposals = 0;
+
+    first.texture.addEventListener("dispose", () => {
+      disposals++;
+    });
+
+    first.dispose();
+    first.dispose();
+
+    assert.equal(disposals, 1);
+
+    for (const key of Object.keys(original)) {
+      assert.equal(scene[key], original[key]);
+    }
+
+    second = createEliteClassroomSkyEnvironmentV1({
+      scene,
+      mode: "retro"
+    });
+
+    assert.notEqual(second.texture, first.texture);
+
+    assert.deepEqual(
+      second.texture.image.data,
+      first.texture.image.data
     );
 
-    system.dispose();
+    assert.equal(scene.environment, second.texture);
 
-    assert.equal(
-      fixture.scene.children.filter(
-        (object) =>
-          object.userData
-            ?.cw06OceanAtmosphereV19
-      ).length,
-      0
-    );
+    second.dispose();
+
+    for (const key of Object.keys(original)) {
+      assert.equal(scene[key], original[key]);
+    }
+  } finally {
+    second?.dispose();
+    first?.dispose();
+    original.environment.dispose();
   }
-);
+});
+
+test("Unsupported sky mode fails without changing scene ownership", () => {
+  const scene = new THREE.Scene();
+
+  scene.background = new THREE.Color(0x112233);
+  scene.fog = new THREE.Fog(0x334455, 2, 80);
+
+  const background = scene.background;
+  const fog = scene.fog;
+
+  assert.throws(
+    () => createEliteClassroomSkyEnvironmentV1({
+      scene,
+      mode: "unsupported"
+    }),
+    RangeError
+  );
+
+  assert.equal(scene.background, background);
+  assert.equal(scene.fog, fog);
+  assert.equal(scene.children.length, 0);
+});

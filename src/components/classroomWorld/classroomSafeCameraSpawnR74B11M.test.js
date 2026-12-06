@@ -1,122 +1,158 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 import { readFileSync } from "node:fs";
+import { compileFunction } from "node:vm";
 import * as THREE from "three";
 
+import {
+  getEliteMovementBounds
+} from "./eliteClassroomRuntimePreview.js";
+
+import {
+  createEliteDeskObstacles,
+  createEliteChairObstacles
+} from "./eliteClassroomDeskObstacles.js";
+
+import {
+  ELITE_TEACHER_DESK
+} from "./eliteClassroomFurnitureV1.js";
+
+import {
+  DEFAULT_PLAYER_COLLISION_CONFIG,
+  isCenterWithinBounds,
+  collidesWithAnyObstacle,
+  resolvePlayerCollision
+} from "./playerCollision.js";
+
+import {
+  stepPlayerLocomotion
+} from "./playerLocomotion.js";
+
 const source = readFileSync(
-  new URL("./ClassroomWorld.jsx", import.meta.url),
+  new URL("./EliteClassroomPreviewWorld.jsx", import.meta.url),
   "utf8"
 );
 
-test("R74B11M source wiring is present and ordered", () => {
-  const initial = source.indexOf(
-    "camera.position.set(teacherAnchor.x + 2.5, PLAYER_HEIGHT, 5.5);"
+const start = source.indexOf(
+  "const camera = new THREE.PerspectiveCamera("
+);
+
+const end = source.indexOf(
+  "let renderer, controls",
+  start
+);
+
+assert.ok(start >= 0 && end > start);
+
+const initialize = compileFunction(
+  source.slice(start, end) +
+    "\nreturn { camera, bounds, obstacles };",
+  [
+    "THREE",
+    "getEliteMovementBounds",
+    "createEliteDeskObstacles",
+    "createEliteChairObstacles",
+    "ELITE_TEACHER_DESK"
+  ]
+);
+
+function spawn() {
+  return initialize(
+    THREE,
+    getEliteMovementBounds,
+    createEliteDeskObstacles,
+    createEliteChairObstacles,
+    ELITE_TEACHER_DESK
+  );
+}
+
+const radius = DEFAULT_PLAYER_COLLISION_CONFIG.radius;
+
+test("Actual Elite camera preserves current FOV and eye height", () => {
+  const { camera } = spawn();
+
+  assert.equal(camera.fov, 60);
+  assert.equal(camera.near, 0.1);
+  assert.equal(camera.far, 250);
+  assert.equal(camera.position.y, 1.65);
+
+  const forward = camera.getWorldDirection(
+    new THREE.Vector3()
   );
 
-  const lookAt = source.indexOf(
-    "camera.lookAt(teacherAnchor.x, 1.4, teacherAnchor.z);"
+  assert.ok(forward.z < -0.99);
+  assert.ok(Math.abs(forward.x) < 1e-9);
+});
+
+test("Actual camera spawn lies within radius-adjusted room boundaries", () => {
+  const { camera, bounds } = spawn();
+
+  assert.ok(
+    isCenterWithinBounds(
+      camera.position, bounds, radius
+    )
   );
 
-  const inset = source.indexOf(
-    "camera.position.addScaledVector(spawnIntoRoom, 2.0);"
+  assert.ok(
+    bounds.maxZ - camera.position.z - radius > 0
   );
+});
 
-  const addCamera = source.indexOf("scene.add(camera);");
+test("Actual spawn is clear of student and teacher furniture", () => {
+  const { camera, obstacles } = spawn();
+
+  assert.equal(obstacles.length, 46);
 
   assert.equal(
-    source.split("CW08_R74B11M_SAFE_CAMERA_SPAWN").length - 1,
-    1
-  );
-
-  assert.ok(initial >= 0);
-  assert.ok(lookAt > initial);
-  assert.ok(inset > lookAt);
-  assert.ok(addCamera > inset);
-
-  assert.match(
-    source,
-    /spawnIntoRoom\.y\s*=\s*0/
-  );
-
-  assert.match(
-    source,
-    /spawnIntoRoom\.normalize\(\)/
+    collidesWithAnyObstacle(
+      camera.position, obstacles, radius
+    ),
+    false
   );
 });
 
-test("safe spawn increases distance from rear boundary", () => {
-  const camera = new THREE.PerspectiveCamera(
-    56, 16 / 9, 0.1, 50
+test("First forward movement from spawn remains collision free", () => {
+  const { camera, bounds, obstacles } = spawn();
+
+  const direction = camera.getWorldDirection(
+    new THREE.Vector3()
   );
 
-  camera.position.set(2.5, 1.65, 5.5);
-  camera.lookAt(0, 1.4, 0);
+  direction.y = 0;
+  direction.normalize();
 
-  const originalQuaternion = camera.quaternion.clone();
-  const originalPosition = camera.position.clone();
+  const previousPosition = {
+    x: camera.position.x,
+    z: camera.position.z
+  };
 
-  const forward = new THREE.Vector3();
-  camera.getWorldDirection(forward);
-  forward.y = 0;
-  forward.normalize();
+  const moved = stepPlayerLocomotion({
+    position: previousPosition,
+    velocity: { x: 0, z: 0 },
+    input: { forward: true },
+    yaw: Math.atan2(-direction.x, -direction.z),
+    deltaSeconds: 0.05
+  });
 
-  camera.position.addScaledVector(forward, 2.0);
+  const resolved = resolvePlayerCollision({
+    previousPosition,
+    proposedPosition: moved.position,
+    bounds,
+    obstacles,
+    radius
+  });
 
-  const rearLimit = 7.2 - 0.35;
-  const oldClearance = rearLimit - originalPosition.z;
-  const newClearance = rearLimit - camera.position.z;
-
-  assert.ok(newClearance > oldClearance + 1.5);
-  assert.ok(newClearance > 3.0);
-  assert.ok(camera.position.z < 5.5);
-  assert.ok(camera.position.x < 2.5);
+  assert.ok(resolved.z < previousPosition.z);
+  assert.ok(Math.abs(resolved.x - previousPosition.x) < 1e-9);
 
   assert.ok(
-    camera.position.distanceTo(originalPosition) > 1.99
+    isCenterWithinBounds(resolved, bounds, radius)
   );
 
-  assert.ok(
-    Math.abs(camera.quaternion.dot(originalQuaternion)) >
-      0.999999
+  assert.equal(
+    collidesWithAnyObstacle(
+      resolved, obstacles, radius
+    ),
+    false
   );
-
-  assert.equal(camera.position.y, 1.65);
-});
-
-test("safe spawn stays within room bounds", () => {
-  const camera = new THREE.PerspectiveCamera();
-  camera.position.set(2.5, 1.65, 5.5);
-  camera.lookAt(0, 1.4, 0);
-
-  const forward = new THREE.Vector3();
-  camera.getWorldDirection(forward);
-  forward.y = 0;
-  forward.normalize();
-
-  camera.position.addScaledVector(forward, 2.0);
-
-  const max = 7.2 - 0.35;
-
-  assert.ok(Math.abs(camera.position.x) < max);
-  assert.ok(Math.abs(camera.position.z) < max);
-});
-
-test("WASD authority and HD isolation remain wired", () => {
-  assert.match(
-    source,
-    /controls\.getDirection\(\s*movementForward\s*\)/
-  );
-
-  assert.match(
-    source,
-    /yaw:\s*movementYaw/
-  );
-
-  assert.match(
-    source,
-    /isolateClassroomHdVisualLayersR74B10B\(scene\)/
-  );
-
-  assert.doesNotMatch(source, /R74B11I_RENDER_PERSPECTIVE/);
-  assert.doesNotMatch(source, /R74B11E_WS_WINDOW/);
 });
