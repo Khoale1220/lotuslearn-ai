@@ -505,6 +505,9 @@ function createEliteStudentRosterController({
       )
     : [];
 
+  let hdVisualV2 = false;
+  let hdV2AvatarVariants = null;
+
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
     flatShading: true,
@@ -572,7 +575,11 @@ function createEliteStudentRosterController({
 
     // Preserve the existing roster and pickable meshes.
     // A seat's visual presentation is synthetic, not a demographic claim.
-    if (hdAvatarVariants.length) {
+    const activeVariants = hdVisualV2 && hdV2AvatarVariants
+      ? hdV2AvatarVariants
+      : hdAvatarVariants;
+
+    if (activeVariants.length) {
       const seatByKey = new Map(
         projected.map(student => [student.studentKey, student.seatIndex])
       );
@@ -582,7 +589,7 @@ function createEliteStudentRosterController({
         const seatIndex = seatByKey.get(mesh.userData.studentKey);
         if (Number.isInteger(seatIndex)) {
           mesh.geometry =
-            hdAvatarVariants[seatIndex % hdAvatarVariants.length];
+            activeVariants[seatIndex % activeVariants.length];
         }
       }
     }
@@ -606,12 +613,56 @@ function createEliteStudentRosterController({
       for (const avatarGeometry of hdAvatarVariants) {
         avatarGeometry.dispose();
       }
+      if (hdV2AvatarVariants) {
+        for (const avatarGeometry of hdV2AvatarVariants) {
+          avatarGeometry.dispose();
+        }
+      }
       material.dispose();
     }
   }
 
+  function setVisualV2(enabled) {
+    if (disposed || palette.id !== "hd") return false;
+    const next = Boolean(enabled);
+    if (next === hdVisualV2) return hdVisualV2;
+
+    if (next && !hdV2AvatarVariants) {
+      const created = [];
+      try {
+        for (let i = 0; i < ELITE_HD_AVATAR_VARIANT_COUNT; i++) {
+          created.push(createEliteHdStudentAvatarGeometry(i, { visualV2: true }));
+        }
+      } catch (error) {
+        for (const geometry of created) geometry.dispose();
+        throw error;
+      }
+      hdV2AvatarVariants = created;
+    }
+
+    material.flatShading = !next;
+    material.roughness = next ? 0.62 : 0.9;
+    material.metalness = next ? 0.02 : 0;
+    material.needsUpdate = true;
+
+    const activeVariants = next ? hdV2AvatarVariants : hdAvatarVariants;
+    for (const mesh of interactiveMeshes) {
+      if (mesh.name !== "elite-seated-student") continue;
+      const idx = hdAvatarVariants.indexOf(mesh.geometry);
+      const v2Idx = hdV2AvatarVariants ? hdV2AvatarVariants.indexOf(mesh.geometry) : -1;
+      const variantIndex = idx >= 0 ? idx : v2Idx;
+      if (variantIndex >= 0) {
+        mesh.geometry = activeVariants[variantIndex];
+      }
+    }
+
+    hdVisualV2 = next;
+    return hdVisualV2;
+  }
+
   return Object.freeze({
     syncStore,
+    setVisualV2,
     dispose
   });
 }

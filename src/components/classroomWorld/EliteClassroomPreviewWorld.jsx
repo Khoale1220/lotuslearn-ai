@@ -38,10 +38,12 @@ import { resolvePlayerCollision } from "./playerCollision.js";
 import { createEliteClassroomOceanSurfaceV1 } from "./eliteClassroomOceanSurfaceV1.js";
 import { createEliteClassroomSkyEnvironmentV1 } from "./eliteClassroomSkyEnvironmentV1.js";
 import {
+  getEliteHdVisualV2RenderSize,
   getElitePreviewRenderSize,
   getEliteRetroRenderSize,
   getEliteRenderProfile
 } from "./eliteClassroomRenderBudgetE4.js";
+import { createEliteClassroomHdVisualV2 } from "./eliteClassroomHdVisualV2.js";
 import { createEliteClassroomVisualDetailsE5 } from "./eliteClassroomVisualDetailsE5.js";
 import { createEliteClassroomWallClock } from "./eliteClassroomWallClock.js";
 import {
@@ -214,6 +216,7 @@ export default function EliteClassroomPreviewWorld({
     let doorInteraction;
     let headphoneInteraction;
     let wallClock;
+    let hdVisualV2;
     let runtimeDiagnostics = null;
     let lastShadePhaseCode = -1;
 
@@ -381,6 +384,9 @@ export default function EliteClassroomPreviewWorld({
       });
 
       renderer.domElement.dataset.eliteRenderProfile = renderProfile.id;
+      if (renderProfile.visualV2) {
+        renderer.domElement.dataset.eliteHdVisualV2 = "1";
+      }
 
       host.appendChild(renderer.domElement);
 
@@ -460,7 +466,12 @@ export default function EliteClassroomPreviewWorld({
         const h = Math.max(1, host.clientHeight || 720);
         const renderSize = renderProfile.id === "retro"
           ? getEliteRetroRenderSize(w, h)
-          : getElitePreviewRenderSize(w, h);
+          : renderProfile.visualV2
+            ? getEliteHdVisualV2RenderSize(w, h, {
+                devicePixelRatio: window.devicePixelRatio || 1,
+                qualityScale: Number(renderer.domElement?.dataset?.eliteQualityScale || 1)
+              })
+            : getElitePreviewRenderSize(w, h);
 
         renderer.setSize(
           renderSize.width,
@@ -482,6 +493,18 @@ export default function EliteClassroomPreviewWorld({
         palette
       });
       rosterControllerRef.current = studentRoster;
+
+      if (renderProfile.visualV2) {
+        studentRoster.setVisualV2(true);
+        hdVisualV2 = createEliteClassroomHdVisualV2({
+          renderer,
+          scene,
+          light,
+          preview,
+          details,
+          onAdaptiveResize: resize
+        });
+      }
 
       if (isEliteRuntimeDiagnosticsEnabled(window.location)) {
         try {
@@ -657,6 +680,7 @@ export default function EliteClassroomPreviewWorld({
       wallClock?.dispose();
       headphoneInteraction?.dispose();
       doorInteraction?.dispose();
+      hdVisualV2?.dispose();
       preview?.dispose();
 
       exteriorLife?.dispose();
