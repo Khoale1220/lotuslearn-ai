@@ -242,9 +242,7 @@ test("App and Elite preview use the existing intelligence-store seam", () => {
   );
 
   assert.ok(
-    app.includes(
-      "<EliteClassroomPreviewWorld intelligenceStore={classroomIntelligenceStore}"
-    )
+    /<EliteClassroomPreviewWorld\b[^>]*\bintelligenceStore=\{classroomIntelligenceStore\}/u.test(app)
   );
 
   assert.ok(preview.includes("controller.syncStore(intelligenceStore)"));

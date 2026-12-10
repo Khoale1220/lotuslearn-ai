@@ -42,6 +42,8 @@ function evaluate(view, search) {
   const tree = runInNewContext(
     compiled,
     {
+      activeAnalysis: null,
+      classroomBoardTitle: null,
       h(type, props, ...children) {
         return { type, props: props ?? {}, children };
       },
@@ -130,11 +132,15 @@ test("Elite render profiles preserve canonical business prop identity", () => {
     assert.equal(runtime.props.intelligenceStore, store);
     assert.equal(runtime.props.teacherInterventionStatus, status);
     assert.equal(runtime.props.onTeacherIntervention, handler);
+    assert.equal(runtime.props.lessonTitle, null);
+    assert.equal(runtime.props.lessonBoardTitle, null);
 
     assert.deepEqual(
       Object.keys(runtime.props).sort(),
       [
         "intelligenceStore",
+        "lessonBoardTitle",
+        "lessonTitle",
         "onTeacherIntervention",
         "teacherInterventionStatus"
       ]
