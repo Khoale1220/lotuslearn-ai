@@ -106,3 +106,56 @@ test("presentation stays outside analysis API", () => {
   );
   assert.doesNotMatch(schema, /lessonBoardTitle/);
 });
+
+test("E8E Unicode regression preserves meaningful joiners", () => {
+  const teacher = "\u{1F469}\u200D\u{1F3EB}";
+
+  assert.equal(
+    normalizeEliteLessonTitle(teacher),
+    teacher
+  );
+
+  assert.equal(
+    normalizeEliteLessonTitle("a\u200Cb"),
+    "a\u200Cb"
+  );
+
+  assert.equal(
+    normalizeEliteLessonTitle(teacher.repeat(80)),
+    teacher.repeat(71) + "\u2026"
+  );
+});
+
+test("E8E Unicode regression invalid short title uses full title", () => {
+  for (const invalid of [
+    "\u202E\u200B",
+    "\u200C\u200D",
+    " \u200D "
+  ]) {
+    assert.equal(
+      resolveEliteLessonBoardTitle({
+        lessonTitle: "Full lesson title",
+        lessonBoardTitle: invalid
+      }),
+      "Full lesson title"
+    );
+  }
+
+  assert.equal(
+    resolveEliteLessonBoardTitle({
+      lessonTitle: "Full lesson title",
+      lessonBoardTitle: "CLASSROOM WORLD"
+    }),
+    "CLASSROOM WORLD"
+  );
+
+  assert.equal(
+    normalizeEliteLessonTitle("A\u202EB"),
+    "AB"
+  );
+
+  assert.equal(
+    normalizeEliteLessonTitle("\u200D"),
+    "CLASSROOM WORLD"
+  );
+});

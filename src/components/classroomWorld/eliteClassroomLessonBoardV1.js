@@ -3,21 +3,29 @@ import { splitEliteGraphemes, drawEliteLessonTitle } from "./eliteClassroomLesso
 
 const FALLBACK_TITLE = "CLASSROOM WORLD";
 
-function normalizeEliteLessonTitle(value) {
-  if (typeof value !== "string") return FALLBACK_TITLE;
+function cleanEliteLessonTitle(value) {
+  if (typeof value !== "string") return null;
 
   const cleaned = value
-    .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g, "")
+    .replace(/[\u200B\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "")
     .replace(/\s+/g, " ")
     .trim()
     .normalize("NFC");
 
-  if (!cleaned) return FALLBACK_TITLE;
+  // Preserve joiners within meaningful text, not as a title on their own.
+  return cleaned.replace(/[\u200C\u200D]/g, "").trim()
+    ? cleaned
+    : null;
+}
+
+function normalizeEliteLessonTitle(value) {
+  const cleaned = cleanEliteLessonTitle(value);
+  if (cleaned === null) return FALLBACK_TITLE;
 
   const glyphs = splitEliteGraphemes(cleaned);
 
   return glyphs.length > 72
-    ? glyphs.slice(0, 71).join("") + "…"
+    ? glyphs.slice(0, 71).join("") + "\u2026"
     : cleaned;
 }
 
@@ -25,13 +33,9 @@ function resolveEliteLessonBoardTitle({
   lessonTitle = null,
   lessonBoardTitle = null
 } = {}) {
-  const shortTitle =
-    typeof lessonBoardTitle === "string" &&
-    lessonBoardTitle.trim()
-      ? lessonBoardTitle
-      : null;
-
-  return normalizeEliteLessonTitle(shortTitle ?? lessonTitle);
+  return normalizeEliteLessonTitle(
+    cleanEliteLessonTitle(lessonBoardTitle) ?? lessonTitle
+  );
 }
 function createEliteLessonBoardV1({
   scene,
