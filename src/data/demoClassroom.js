@@ -1,3 +1,5 @@
+const DEMO_LESSON_BOARD_TITLE = "Present Perfect vs. Past Simple";
+
 const DEMO_CONTEXT = {
   subject: "English Language Arts",
   gradeLevel: "Grade 10",
@@ -69,7 +71,4 @@ const DEMO_SUBMISSIONS = [
     workType: "typed"
   }
 ];
-export {
-  DEMO_CONTEXT,
-  DEMO_SUBMISSIONS
-};
+export { DEMO_CONTEXT, DEMO_SUBMISSIONS, DEMO_LESSON_BOARD_TITLE };

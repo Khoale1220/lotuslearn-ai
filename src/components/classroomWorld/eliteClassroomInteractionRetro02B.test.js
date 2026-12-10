@@ -385,6 +385,8 @@ test("actual App JSX route selects one runtime and preserves shared authorities"
     const tree = runInNewContext(
       compiled,
       {
+        activeAnalysis: null,
+        classroomBoardTitle: null,
         createElement,
         Suspense,
         URLSearchParams,

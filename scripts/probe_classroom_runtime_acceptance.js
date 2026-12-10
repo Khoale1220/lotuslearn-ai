@@ -801,7 +801,7 @@ function buildSnapshotExpression() {
         const timeout =
           setTimeout(
             () => {
-              host.removeEventListener(
+              window.removeEventListener(
                 snapshotEvent,
                 onSnapshot
               );
@@ -844,7 +844,7 @@ function buildSnapshotExpression() {
           });
         }
 
-        host.addEventListener(
+        window.addEventListener(
           snapshotEvent,
           onSnapshot,
           {
@@ -853,7 +853,7 @@ function buildSnapshotExpression() {
           }
         );
 
-        host.dispatchEvent(
+        window.dispatchEvent(
           new CustomEvent(
             requestEvent
           )
@@ -1245,15 +1245,19 @@ async function main() {
       150
     );
 
-    fs.rmSync(
-      profileDir,
-      {
-        recursive:
-          true,
-        force:
-          true
-      }
-    );
+        try {
+      fs.rmSync(profileDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 12,
+        retryDelay: 300
+      });
+    } catch (cleanupError) {
+      console.warn(
+        "EDGE_PROFILE_CLEANUP_WARNING=" +
+        (cleanupError?.code ?? String(cleanupError))
+      );
+    }
   }
 }
 

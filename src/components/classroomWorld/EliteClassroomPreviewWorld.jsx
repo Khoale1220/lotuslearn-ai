@@ -44,6 +44,7 @@ import {
   getEliteRenderProfile
 } from "./eliteClassroomRenderBudgetE4.js";
 import { createEliteClassroomHdVisualV2 } from "./eliteClassroomHdVisualV2.js";
+import { createEliteLessonBoardV1, resolveEliteLessonBoardTitle } from "./eliteClassroomLessonBoardV1.js";
 import { createEliteClassroomVisualDetailsE5 } from "./eliteClassroomVisualDetailsE5.js";
 import { createEliteClassroomWallClock } from "./eliteClassroomWallClock.js";
 import {
@@ -71,11 +72,14 @@ function createStudentHudRows(student) {
 }
 export default function EliteClassroomPreviewWorld({
   intelligenceStore = null,
+  lessonTitle = null,
+  lessonBoardTitle = null,
   onTeacherIntervention = null,
   teacherInterventionStatus = null
 } = {}) {
   const mountRef = useRef(null);
   const controlsRef = useRef(null);
+  const lessonBoardRef = useRef(null);
   const rosterControllerRef = useRef(null);
   const intelligenceStoreRef = useRef(null);
   const selectedKeyRef = useRef(null);
@@ -506,6 +510,15 @@ export default function EliteClassroomPreviewWorld({
         });
       }
 
+      if (new URLSearchParams(window.location.search)
+        .get("cwLessonBoardV1") === "1") {
+        lessonBoardRef.current = createEliteLessonBoardV1({
+          scene,
+          mode: renderProfile.id,
+          lessonTitle: null
+        });
+        renderer.domElement.dataset.eliteLessonBoardV1 = "1";
+      }
       if (isEliteRuntimeDiagnosticsEnabled(window.location)) {
         try {
           runtimeDiagnostics = createEliteClassroomRuntimeDiagnostics({
@@ -680,6 +693,8 @@ export default function EliteClassroomPreviewWorld({
       wallClock?.dispose();
       headphoneInteraction?.dispose();
       doorInteraction?.dispose();
+      lessonBoardRef.current?.dispose();
+      lessonBoardRef.current = null;
       hdVisualV2?.dispose();
       preview?.dispose();
 
@@ -700,6 +715,10 @@ export default function EliteClassroomPreviewWorld({
       renderer?.domElement.remove();
     };
   }, []);
+
+  useEffect(() => {
+    lessonBoardRef.current?.setLessonTitle(resolveEliteLessonBoardTitle({ lessonTitle, lessonBoardTitle }));
+  }, [lessonTitle, lessonBoardTitle]);
 
 
   useEffect(() => {
@@ -742,7 +761,20 @@ export default function EliteClassroomPreviewWorld({
   }, [intelligenceStore]);
 
   return (
-    <section className="cw-world" data-elite-preview="true">
+    <section
+      className="cw-world"
+      data-elite-preview="true"
+      data-interaction-mode={
+        selectedStudentKey
+          ? "INSPECTING_STUDENT"
+          : locked
+            ? "PLAYING_LOCKED"
+            : "PLAYING_UNLOCKED"
+      }
+      data-gameplay-active={
+        locked && !selectedStudentKey ? "true" : "false"
+      }
+    >
       <div
         className="cw-world__viewport"
         ref={mountRef}

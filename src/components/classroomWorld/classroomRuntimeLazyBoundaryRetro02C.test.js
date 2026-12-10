@@ -82,6 +82,8 @@ test("shared suspense boundary preserves exclusive runtime and prop identity", (
     const tree = runInNewContext(
       compiled,
       {
+        activeAnalysis: null,
+        classroomBoardTitle: null,
         createElement,
         Suspense,
         URLSearchParams,

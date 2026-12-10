@@ -10,7 +10,7 @@ import {
   CheckCircle2,
   AlertCircle
 } from "lucide-react";
-import { DEMO_CONTEXT, DEMO_SUBMISSIONS } from "../data/demoClassroom";
+import { DEMO_CONTEXT, DEMO_SUBMISSIONS, DEMO_LESSON_BOARD_TITLE } from "../data/demoClassroom";
 const NewAnalysisWizard = ({
   onCancel,
   onStartAnalysis,
@@ -30,11 +30,13 @@ const NewAnalysisWizard = ({
   const [submissions, setSubmissions] = useState(
     initialDemoLoad ? DEMO_SUBMISSIONS : []
   );
+  const [lessonBoardTitle, setLessonBoardTitle] = useState(initialDemoLoad ? DEMO_LESSON_BOARD_TITLE : "");
   const [newStudentId, setNewStudentId] = useState("");
   const [newStudentText, setNewStudentText] = useState("");
   const [errors, setErrors] = useState({});
   const handleLoadDemo = () => {
     setContext(DEMO_CONTEXT);
+    setLessonBoardTitle(DEMO_LESSON_BOARD_TITLE);
     setSubmissions(DEMO_SUBMISSIONS);
     setErrors({});
     setStep(2);
@@ -265,7 +267,25 @@ const NewAnalysisWizard = ({
               </p>}
           </div>
 
-          <div>
+                  <div>
+          <label htmlFor="field-board-title" className="ui-label block text-xs mb-1">
+            Short Classroom Board Title (optional)
+          </label>
+          <input
+            id="field-board-title"
+            type="text"
+            maxLength={72}
+            value={lessonBoardTitle}
+            onChange={(e) => setLessonBoardTitle(e.target.value)}
+            placeholder="e.g. Present Perfect vs. Past Simple"
+            className="ui-input rounded-lg px-3 py-2 text-sm"
+          />
+          <p className="text-xs text-slate-500 mt-1">
+            Used for the 3D board only. The analysis title stays unchanged.
+          </p>
+        </div>
+
+<div>
             <label htmlFor="field-objective" className="ui-label block text-xs mb-1">
               Learning Objective <span className="text-rose-500">*</span>
             </label>
@@ -576,7 +596,7 @@ const NewAnalysisWizard = ({
 
             <button
     type="button"
-    onClick={() => onStartAnalysis(context, submissions)}
+    onClick={() => onStartAnalysis(context, submissions, { lessonBoardTitle })}
     className="ui-btn ui-btn-primary gap-2 px-6 py-3 text-sm font-semibold text-[var(--action-primary-fg)] shadow-sm hover:bg-[var(--action-primary-hover)] transition active:scale-98 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] focus-visible:ring-offset-2"
   >
               <span>Analyze Student Work</span>
