@@ -5,7 +5,7 @@ import {
   createPendingTeacherInterventionStatus,
   createSuccessTeacherInterventionStatus,
 } from "./components/classroomWorld/teacherInterventionStatus.js";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useLayoutEffect, useEffect } from "react";
 import { lazy, Suspense } from "react";
 import {
   createTeacherInterventionCommand,
@@ -24,7 +24,8 @@ import { StudentsView } from "./components/views/StudentsView";
 import { PrivacyTrustView } from "./components/views/PrivacyTrustView";
 import { ResponsibleAIModal } from "./components/ResponsibleAIModal";
 import { HowItWorksModal } from "./components/HowItWorksModal";
-import { DEMO_CONTEXT, DEMO_SUBMISSIONS } from "./data/demoClassroom";
+import { DEMO_CONTEXT, DEMO_SUBMISSIONS, DEMO_LESSON_BOARD_TITLE } from "./data/demoClassroom";
+import { normalizeBoardSessionTitle, selectBoardTitleForAnalysis, upsertBoardSession } from "./components/classroomWorld/eliteClassroomBoardSessionV13.js";
 import { getCanonicalTeacherDecision } from "./utils/verificationDisplay";
 const EliteClassroomPreviewWorld = lazy(() => import("./components/classroomWorld/EliteClassroomPreviewWorld.jsx"));
 
@@ -41,6 +42,57 @@ function App() {
     return elitePreviewRequested ? "classroom-world" : "overview";
   });
   const [activeAnalysis, setActiveAnalysis] = useState(null);
+  const interventionSessionRef = useRef({
+    analysis: activeAnalysis,
+    view: currentView
+  });
+
+  useLayoutEffect(() => {
+    if (
+      interventionSessionRef.current.analysis !== activeAnalysis ||
+      interventionSessionRef.current.view !== currentView
+    ) {
+      interventionSessionRef.current = {
+        analysis: activeAnalysis,
+        view: currentView
+      };
+    }
+  }, [activeAnalysis, currentView]);
+  const [pendingLessonBoardTitle, setPendingLessonBoardTitle] = useState(null);
+  const analysisRequestIdRef = useRef(0);
+  const analysisAbortRef = useRef(null);
+  const analysisResultTimerRef = useRef(null);
+
+  const invalidateActiveAnalysisRequest = () => {
+    analysisRequestIdRef.current += 1;
+    analysisAbortRef.current?.abort();
+    analysisAbortRef.current = null;
+
+    if (analysisResultTimerRef.current !== null) {
+      clearTimeout(analysisResultTimerRef.current);
+      analysisResultTimerRef.current = null;
+    }
+  };
+  useEffect(() => {
+    const requestIdRef = analysisRequestIdRef;
+    const abortRef = analysisAbortRef;
+    const timerRef = analysisResultTimerRef;
+    const ownerRef = interventionSessionRef;
+
+    return () => {
+      requestIdRef.current += 1;
+      abortRef.current?.abort();
+      abortRef.current = null;
+
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+
+      ownerRef.current = { analysis: null, view: null };
+    };
+  }, []);
+
   const [, setLastTeacherIntervention] = useState(null);
   const teacherInterventionInFlightRef = useRef(null);
   const teacherInterventionRetryRef = useRef(new Map());
@@ -142,6 +194,10 @@ function App() {
   const [activeContext, setActiveContext] = useState(null);
   const [savedAnalyses, setSavedAnalyses] = useState([]);
   const [savedSessions, setSavedSessions] = useState([]);
+  const classroomBoardTitle = selectBoardTitleForAnalysis(
+    activeAnalysis,
+    savedSessions
+  );
   const [pipelineStage, setPipelineStage] = useState(1);
   const [pipelineDetail, setPipelineDetail] = useState("");
   const [pipelineError, setPipelineError] = useState(null);
@@ -150,7 +206,7 @@ function App() {
   const [isSidebarOpenMobile, setIsSidebarOpenMobile] = useState(false);
   const [initialDemoLoad, setInitialDemoLoad] = useState(false);
   const [statusAnnouncement] = useState("");
-  const saveAnalysis = (newResult) => {
+  const saveAnalysis = (newResult, lessonBoardTitle = undefined) => {
     const sanitizedSubmissionsToCache = newResult.normalizedSourceEvidence && newResult.normalizedSourceEvidence.length > 0 ? newResult.normalizedSourceEvidence.map((evidence) => ({
       studentId: evidence.studentId,
       studentText: evidence.extractedText,
@@ -160,20 +216,28 @@ function App() {
       studentText: obs.supportingEvidence?.[0]?.quoteOrDetail || "",
       workType: "typed"
     }));
-    const sessionObj = {
-      result: newResult,
-      sanitizedSubmissions: sanitizedSubmissionsToCache,
-      savedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    setSavedSessions((prev) => {
-      const updated = [sessionObj, ...prev.filter((p) => p.result.id !== newResult.id)];
-      // Keep student analysis sessions in memory only.
-      return updated;
-    });
+    setSavedSessions((prev) =>
+      upsertBoardSession(prev, {
+        result: newResult,
+        sanitizedSubmissions: sanitizedSubmissionsToCache,
+        savedAt: (/* @__PURE__ */ new Date()).toISOString()
+      }, lessonBoardTitle)
+    );
     setSavedAnalyses((prev) => [newResult, ...prev.filter((p) => p.id !== newResult.id)]);
     setCachedSubmissions(sanitizedSubmissionsToCache);
   };
-  const startPipelineAnalysis = async (context, submissions) => {
+  const startPipelineAnalysis = async (context, submissions, presentation = {}) => {
+    invalidateActiveAnalysisRequest();
+    const requestId = analysisRequestIdRef.current;
+    const controller = new AbortController();
+
+    analysisAbortRef.current = controller;
+
+    const isCurrentRequest = () =>
+      analysisRequestIdRef.current === requestId &&
+      !controller.signal.aborted;
+    const requestedBoardTitle = normalizeBoardSessionTitle(presentation.lessonBoardTitle);
+    setPendingLessonBoardTitle(requestedBoardTitle);
     setActiveContext(context);
     setRawSubmissions(submissions);
     setPipelineStage(1);
@@ -184,10 +248,13 @@ function App() {
       const response = await fetch("/api/analyze-stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ context, submissions })
+        body: JSON.stringify({ context, submissions }),
+        signal: controller.signal
       });
+      if (!isCurrentRequest()) return;
       if (!response.ok) {
         const errJson = await response.json().catch(() => ({}));
+        if (!isCurrentRequest()) return;
         if (response.status === 429) {
           const retryAfter = response.headers.get("Retry-After");
           const rateLimitMsg = retryAfter ? `Inference rate limit exceeded. Please wait ${retryAfter} seconds before submitting again.` : errJson.message || errJson.error?.message || "Rate limit exceeded. Please wait a moment before trying again.";
@@ -207,26 +274,32 @@ function App() {
         const fallbackRes = await fetch("/api/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ context, submissions })
+          body: JSON.stringify({ context, submissions }),
+          signal: controller.signal
         });
+        if (!isCurrentRequest()) return;
         if (!fallbackRes.ok) {
           const errData = await fallbackRes.json().catch(() => ({}));
+          if (!isCurrentRequest()) return;
           setPipelineError(
             errData.code ? errData : errData.error || errData.message || `HTTP error ${fallbackRes.status}`
           );
           return;
         }
         const data = await fallbackRes.json();
+        if (!isCurrentRequest()) return;
         setActiveAnalysis(data);
-        saveAnalysis(data);
+        saveAnalysis(data, requestedBoardTitle);
         setCurrentView("results");
         return;
       }
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
+      let terminalCompleted = false;
       while (true) {
         const { value, done } = await reader.read();
+        if (!isCurrentRequest()) return;
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const events = buffer.split("\n\n");
@@ -251,15 +324,20 @@ function App() {
               console.warn("SSE parsing warning:", parseErr, dataStr);
               continue;
             }
+            if (terminalCompleted) continue;
             if (eventType === "progress") {
               setPipelineStage(parsedData.stage || 1);
               setPipelineDetail(parsedData.detail || parsedData.stageName || "");
             } else if (eventType === "complete") {
+              terminalCompleted = true;
               setActiveAnalysis(parsedData);
-              saveAnalysis(parsedData);
+              saveAnalysis(parsedData, requestedBoardTitle);
               setPipelineStage(7);
-              setTimeout(() => {
-                setCurrentView("results");
+              analysisResultTimerRef.current = setTimeout(() => {
+                analysisResultTimerRef.current = null;
+                if (isCurrentRequest()) {
+                  setCurrentView("results");
+                }
               }, 600);
             } else if (eventType === "error") {
               console.error("[LotusLearn AI] SSE pipeline stage error:", parsedData);
@@ -270,16 +348,22 @@ function App() {
         }
       }
     } catch (err) {
+      if (!isCurrentRequest() || err?.name === "AbortError") return;
       console.error("[LotusLearn AI] Pipeline execution error:", err);
       setPipelineError(
         err.code ? err : err.message || "A network or model error occurred during the analysis pipeline."
       );
+    } finally {
+      if (analysisAbortRef.current === controller) {
+        analysisAbortRef.current = null;
+      }
     }
   };
   const handleQuickDemo = () => {
-    startPipelineAnalysis(DEMO_CONTEXT, DEMO_SUBMISSIONS);
+    startPipelineAnalysis(DEMO_CONTEXT, DEMO_SUBMISSIONS, { lessonBoardTitle: DEMO_LESSON_BOARD_TITLE });
   };
   const handleAdjustIntervention = async (intervention, action) => {
+    const initiatingSession = interventionSessionRef.current;
     try {
       const res = await fetch("/api/intervention/adjust", {
         method: "POST",
@@ -290,7 +374,11 @@ function App() {
         throw new Error("Failed to adjust intervention");
       }
       const updated = await res.json();
-      if (activeAnalysis) {
+      if (
+        activeAnalysis &&
+        initiatingSession.view === "results" &&
+        interventionSessionRef.current === initiatingSession
+      ) {
         const newInterventions = activeAnalysis.interventions.map(
           (i) => i.interventionId === intervention.interventionId ? updated : i
         );
@@ -344,6 +432,9 @@ function App() {
     if (target === "results" && !activeAnalysis) {
       handleQuickDemo();
       return;
+    }
+    if (target !== "processing") {
+      invalidateActiveAnalysisRequest();
     }
     setCurrentView(target);
   };
@@ -431,7 +522,7 @@ function App() {
     onTryDemo={handleQuickDemo}
     onSelectSavedAnalysis={(analysis) => {
       const matched = savedSessions.find((s) => s.result.id === analysis.id);
-      setActiveAnalysis(analysis);
+setActiveAnalysis(analysis);
       setCachedSubmissions(matched?.sanitizedSubmissions || []);
       setCurrentView("results");
     }}
@@ -447,7 +538,7 @@ function App() {
     onTryDemo={handleQuickDemo}
     onSelectSavedAnalysis={(analysis) => {
       const matched = savedSessions.find((s) => s.result.id === analysis.id);
-      setActiveAnalysis(analysis);
+setActiveAnalysis(analysis);
       setCachedSubmissions(matched?.sanitizedSubmissions || []);
       setCurrentView("results");
     }}
@@ -470,7 +561,7 @@ function App() {
 
           {currentView === "new-analysis" && <NewAnalysisWizard
     onCancel={() => setCurrentView("overview")}
-    onStartAnalysis={(context, submissions) => startPipelineAnalysis(context, submissions)}
+    onStartAnalysis={(context, submissions, presentation) => startPipelineAnalysis(context, submissions, presentation)}
     initialDemoLoad={initialDemoLoad}
   />}
 
@@ -480,10 +571,13 @@ function App() {
     errorMessage={pipelineError || void 0}
     onRetry={() => {
       if (activeContext && rawSubmissions.length > 0) {
-        startPipelineAnalysis(activeContext, rawSubmissions);
+        startPipelineAnalysis(activeContext, rawSubmissions, { lessonBoardTitle: pendingLessonBoardTitle });
       }
     }}
-    onCancel={() => setCurrentView("new-analysis")}
+    onCancel={() => {
+      invalidateActiveAnalysisRequest();
+      setCurrentView("new-analysis");
+    }}
   />}
 
           {currentView === "results" && activeAnalysis && <ResultsView
@@ -502,7 +596,7 @@ function App() {
         <Suspense fallback={<div role="status">Loading Classroom World...</div>}>
           {currentView === "classroom-world" && (
               <Suspense fallback={<div>Loading Elite Classroom preview...</div>}>
-                    <EliteClassroomPreviewWorld intelligenceStore={classroomIntelligenceStore} onTeacherIntervention={handleTeacherIntervention} teacherInterventionStatus={teacherInterventionStatus} />
+                    <EliteClassroomPreviewWorld lessonTitle={activeAnalysis?.context?.lessonTitle ?? null} lessonBoardTitle={classroomBoardTitle} intelligenceStore={classroomIntelligenceStore} onTeacherIntervention={handleTeacherIntervention} teacherInterventionStatus={teacherInterventionStatus} />
                   </Suspense>
             )}
         </Suspense>
@@ -527,7 +621,7 @@ function App() {
                 6-Stage Pipeline
               </button>
               <button
-    onClick={() => setCurrentView("privacy")}
+    onClick={() => handleNavigate("privacy")}
     className="hover:text-slate-900 dark:hover:text-slate-200 transition"
   >
                 Privacy Model
