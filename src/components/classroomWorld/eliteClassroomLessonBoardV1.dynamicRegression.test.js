@@ -5,7 +5,8 @@ import * as THREE from "three";
 
 import {
   createEliteLessonBoardV1,
-  normalizeEliteLessonTitle
+  normalizeEliteLessonTitle,
+  isEliteLessonBoardEnabled
 } from "./eliteClassroomLessonBoardV1.js";
 
 function makeFixture(mode) {
@@ -172,5 +173,38 @@ test("React source wiring tracks lessonTitle changes", () => {
   assert.match(
     world,
     /cwLessonBoardV1/
+  );
+});
+
+test("E8F default activation enables board without a flag", () => {
+  for (const search of ["", "?cwElitePreview=1", "?cwEliteRender=hd"]) {
+    const flag = new URLSearchParams(search).get("cwLessonBoardV1");
+    assert.equal(isEliteLessonBoardEnabled(flag), true);
+  }
+});
+
+test("E8F default activation preserves explicit compatibility controls", () => {
+  assert.equal(isEliteLessonBoardEnabled("1"), true);
+  assert.equal(isEliteLessonBoardEnabled("0"), false);
+
+  for (const invalid of ["", "true", "false", "2", "01", " 1 "]) {
+    assert.equal(isEliteLessonBoardEnabled(invalid), false);
+  }
+});
+
+test("E8F default activation is wired to the real classroom mount", () => {
+  const world = readFileSync(
+    new URL("./EliteClassroomPreviewWorld.jsx", import.meta.url),
+    "utf8"
+  );
+
+  assert.match(
+    world,
+    /const lessonBoardFlag\s*=\s*new URLSearchParams\(window\.location\.search\)\s*\.get\("cwLessonBoardV1"\);/
+  );
+
+  assert.match(
+    world,
+    /if\s*\(isEliteLessonBoardEnabled\(lessonBoardFlag\)\)\s*\{\s*lessonBoardRef\.current\s*=\s*createEliteLessonBoardV1/
   );
 });

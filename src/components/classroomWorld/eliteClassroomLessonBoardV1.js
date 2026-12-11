@@ -1,6 +1,10 @@
 import * as THREE from "three";
 import { splitEliteGraphemes, drawEliteLessonTitle } from "./eliteClassroomLessonBoardLayoutV1.js";
 
+export function isEliteLessonBoardEnabled(flag) {
+  return flag === null || flag === "1";
+}
+
 const FALLBACK_TITLE = "CLASSROOM WORLD";
 
 function cleanEliteLessonTitle(value) {

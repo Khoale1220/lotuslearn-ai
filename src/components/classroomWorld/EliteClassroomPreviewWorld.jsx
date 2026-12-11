@@ -44,7 +44,7 @@ import {
   getEliteRenderProfile
 } from "./eliteClassroomRenderBudgetE4.js";
 import { createEliteClassroomHdVisualV2 } from "./eliteClassroomHdVisualV2.js";
-import { createEliteLessonBoardV1, resolveEliteLessonBoardTitle } from "./eliteClassroomLessonBoardV1.js";
+import { createEliteLessonBoardV1, resolveEliteLessonBoardTitle, isEliteLessonBoardEnabled } from "./eliteClassroomLessonBoardV1.js";
 import { createEliteClassroomVisualDetailsE5 } from "./eliteClassroomVisualDetailsE5.js";
 import { createEliteClassroomWallClock } from "./eliteClassroomWallClock.js";
 import {
@@ -510,8 +510,10 @@ export default function EliteClassroomPreviewWorld({
         });
       }
 
-      if (new URLSearchParams(window.location.search)
-        .get("cwLessonBoardV1") === "1") {
+      const lessonBoardFlag = new URLSearchParams(window.location.search)
+        .get("cwLessonBoardV1");
+
+      if (isEliteLessonBoardEnabled(lessonBoardFlag)) {
         lessonBoardRef.current = createEliteLessonBoardV1({
           scene,
           mode: renderProfile.id,
