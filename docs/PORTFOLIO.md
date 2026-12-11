@@ -1,4 +1,4 @@
-# LotusLearn AI | Engineering Portfolio Brief
+# LotusLearn AI - Engineering Portfolio Brief
 
 An independent Data Engineering and Software Engineering
 portfolio project built around evidence-grounded educational
