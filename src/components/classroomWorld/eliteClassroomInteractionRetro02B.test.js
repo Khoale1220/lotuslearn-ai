@@ -209,7 +209,7 @@ test("App preserves the canonical Elite business seam", () => {
   const elite = source.slice(start, end);
 
   assert.ok(elite.includes("intelligenceStore={classroomIntelligenceStore}"));
-  assert.ok(elite.includes("onTeacherIntervention={handleTeacherIntervention}"));
+  assert.ok(elite.includes("onTeacherIntervention={handleClassroomTeacherIntervention}"));
   assert.ok(elite.includes("teacherInterventionStatus={teacherInterventionStatus}"));
 
   assert.doesNotMatch(source, /<ClassroomWorld\b/u);
@@ -251,7 +251,7 @@ test("App defines exactly one Elite runtime element", () => {
 
     assert.match(
       elements[0],
-      /onTeacherIntervention=\{handleTeacherIntervention\}/u
+      /onTeacherIntervention=\{handleClassroomTeacherIntervention\}/u
     );
   }
 });
@@ -403,7 +403,7 @@ test("actual App JSX route selects one runtime and preserves shared authorities"
         EliteClassroomPreviewWorld: Elite,
 
         classroomIntelligenceStore: intelligenceStore,
-        handleTeacherIntervention: handler,
+        handleClassroomTeacherIntervention: handler,
         teacherInterventionStatus: interventionStatus
       },
       { timeout: 1000 }

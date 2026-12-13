@@ -189,6 +189,36 @@ function App() {
 
     return intervention;
   };
+  const handleClassroomTeacherIntervention = (input) => {
+    const analysisKey = activeAnalysis?.id;
+
+    if (currentView !== "classroom-world" ||
+        interventionSessionRef.current.analysis !== activeAnalysis ||
+        interventionSessionRef.current.view !== currentView ||
+        typeof analysisKey !== "string" ||
+        !analysisKey ||
+        analysisKey.trim() !== analysisKey ||
+        analysisKey.length > 160) {
+      throw new Error("Active classroom analysis is required.");
+    }
+
+    const command = createTeacherInterventionCommand(input);
+
+    if (command.analysisKey !== undefined &&
+        command.analysisKey !== analysisKey) {
+      throw new Error("Intervention analysis does not match the active session.");
+    }
+
+    if (!classroomIntelligenceStore.has(command.studentKey)) {
+      throw new Error("Student is not in the active classroom roster.");
+    }
+
+    return handleTeacherIntervention({
+      ...command,
+      analysisKey
+    });
+  };
+
   const [rawSubmissions, setRawSubmissions] = useState([]);
   const [cachedSubmissions, setCachedSubmissions] = useState([]);
   const [activeContext, setActiveContext] = useState(null);
@@ -596,7 +626,7 @@ setActiveAnalysis(analysis);
         <Suspense fallback={<div role="status">Loading Classroom World...</div>}>
           {currentView === "classroom-world" && (
               <Suspense fallback={<div>Loading Elite Classroom preview...</div>}>
-                    <EliteClassroomPreviewWorld lessonTitle={activeAnalysis?.context?.lessonTitle ?? null} lessonBoardTitle={classroomBoardTitle} intelligenceStore={classroomIntelligenceStore} onTeacherIntervention={handleTeacherIntervention} teacherInterventionStatus={teacherInterventionStatus} />
+                    <EliteClassroomPreviewWorld lessonTitle={activeAnalysis?.context?.lessonTitle ?? null} lessonBoardTitle={classroomBoardTitle} intelligenceStore={classroomIntelligenceStore} onTeacherIntervention={handleClassroomTeacherIntervention} teacherInterventionStatus={teacherInterventionStatus} />
                   </Suspense>
             )}
         </Suspense>

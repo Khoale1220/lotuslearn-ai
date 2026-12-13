@@ -159,7 +159,7 @@ test(
 
         const matches =
           eliteElement.match(
-            /onTeacherIntervention=\{handleTeacherIntervention\}/gu
+            /onTeacherIntervention=\{handleClassroomTeacherIntervention\}/gu
           ) ?? [];
 
         assert.equal(

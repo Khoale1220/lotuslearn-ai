@@ -33,7 +33,7 @@ represented as a separately deployed HTTP service.
 
 See the [architecture guide](ARCHITECTURE.md).
 
-## Three engineering case studies
+## Engineering case studies
 
 ### 1. Durable persistence and idempotent retry
 
@@ -98,6 +98,41 @@ The accepted G12.4 controlled demonstration verified:
 
 These measurements belong to a scoped local QA run,
 not a measured production workload.
+
+### 4. Automated browser QA and defensive resource ownership
+
+**Certified V6 outcome (13 December 2026)**
+
+The exact V6 worktree completed local QA-02 certification on 13 December 2026 (87I-V6-C-R1). This is not a GitHub CI, merge, production or release approval.
+
+- Full local Node regression: 1,907/1,907 tests across 228 canonical files.
+- Automated browser acceptance: ten modes, 150 gates and 133 screenshots.
+- Reproducible snapshot transport remediation and interruption recovery.
+- Final local closure: 77/77 checks with 952 indexed evidence payloads.
+
+Six browser modes were recovered from revalidated native PASS evidence (original process exit codes unavailable); four were freshly executed after resume. Screenshot hashes and dimensions were checked, not pixel equivalence. No fresh standalone Python regression was executed for V6.
+
+**Earlier QA-02 development evidence (historical)**
+
+QA-02 demonstrates local automated browser acceptance and failure-path
+engineering across observer ownership, CDP transport and isolated
+Docker application lifecycle.
+
+- Earlier accepted local regression: 1,785/1,785 Node tests across
+  222 files, with ten application browser modes and 150 gates (87F).
+- Intermediate installed targeted regression: 121/121 tests (87H-D3A).
+- Real Docker/Chrome acceptance: positive startup, deliberate readiness
+  mismatch, verified cleanup and default smoke 12/12 gates (87H-D3B).
+- Intermediate V4 discovery: 227 Node test files; projected Full regression
+  1,901 tests, pending execution.
+
+These are controlled local engineering results, not a new GitHub CI
+result, production deployment or claim of commercial scale. At that
+intermediate checkpoint, QA-02 still required fresh full-suite and
+all-mode acceptance; V6 has since completed the local scope.
+
+See [Case D in the engineering case study](ENGINEERING_CASE_STUDY.md)
+and the [QA guide](../scripts/qa/README.md).
 
 ## Reviewer navigation
 

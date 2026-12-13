@@ -1,6 +1,7 @@
 import express from "express";
 import dotenv from "dotenv";
 import path from "path";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "url";
 import apiRoutes from "./server/routes/api.js";
 import { structuredRequestLogger } from "./server/middleware/logger.js";
@@ -30,7 +31,49 @@ async function startServer() {
     });
   });
   const isProduction = config.nodeEnv === "production";
-  if (!isProduction) {
+  const useQaStatic =
+    config.nodeEnv === "test" &&
+    process.env.LOTUSLEARN_QA_SERVE_DIST === "1";
+
+  if (useQaStatic) {
+    const clientPath = path.resolve(
+      process.cwd(), "dist", "qa-client"
+    );
+
+    const indexPath = path.join(clientPath, "index.html");
+
+    if (!existsSync(indexPath)) {
+      throw new Error("QA_CLIENT_ARTIFACTS_REQUIRED");
+    }
+
+    app.use(express.static(clientPath, {
+      dotfiles: "deny",
+      redirect: false
+    }));
+
+    app.get("*", (req, res) => {
+      let requestPath;
+
+      try {
+        requestPath = decodeURIComponent(req.path);
+      } catch {
+        return res.sendStatus(400);
+      }
+
+      const reserved =
+        /^\/(?:api|assets|qa-client)(?:\/|$)/.test(requestPath) ||
+        requestPath.split("/").some(segment =>
+          segment.includes(".") || segment.startsWith("@")
+        ) ||
+        requestPath.includes("\\");
+
+      if (reserved || !req.accepts("html")) {
+        return res.sendStatus(404);
+      }
+
+      return res.sendFile(indexPath);
+    });
+  } else if (!isProduction) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },

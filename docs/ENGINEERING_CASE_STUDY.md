@@ -167,3 +167,71 @@ Prometheus-compatible metrics.
 See the [reproducible demonstration](DEMO.md) and its curated
 evidence summary. This is local QA evidence, not proof of a cloud
 deployment, production load or real-user outcomes.
+
+## 9. Case D - Automated browser acceptance and defensive ownership
+
+### Certified V6 outcome
+
+The exact V6 worktree completed local QA-02 certification on 13 December 2026 (87I-V6-C-R1). This is not a GitHub CI, merge, production or release approval.
+
+The snapshot transport defect was reproduced as CRLF-to-LF raw-byte drift after canonical Git verification. V6 restores approved raw bytes in the disposable QA checkout and validates their hashes without removing the canonical Git or source-integrity guards. The targeted transport regression added six tests.
+
+The final local regression passed 1,907/1,907 Node tests across 228 canonical test files. Browser acceptance covered ten modes, 150 gates and 133 screenshots. After an interrupted run, six completed modes were recovered and four were freshly executed. Controlled cleanup removed only the two approved residual QA resources. Final closure verified 77/77 checks and 952 indexed payloads.
+
+Six browser modes were recovered from revalidated native PASS evidence (original process exit codes unavailable); four were freshly executed after resume. Screenshot hashes and dimensions were checked, not pixel equivalence. No fresh standalone Python regression was executed for V6.
+
+The closure archive is local and hash-verified; it is not a signed, immutable or offsite backup.
+
+### Historical development and intermediate evidence
+
+The following evidence records earlier QA-02 checkpoints, not the final V6 result.
+
+QA-02 extends local verification beyond isolated unit tests. It uses
+Git-derived source manifests, a disposable PostgreSQL 18 environment,
+an isolated application runtime and real Chrome controlled through the
+Chrome DevTools Protocol (CDP).
+
+Three defensive engineering changes were integrated in the local
+worktree:
+
+| Concern | Remediation | Evidence |
+| --- | --- | --- |
+| Observer ownership | Roll back partial observer installation and avoid stale disposal ownership | 54 installed regression tests; focused real roster, HUD and intervention modes |
+| CDP transport | Reject malformed correlated responses and explicit session conflicts; ignore messages after disposal | Original contract controls 1/10; candidate 10/10; six real CDP request/response pairs |
+| Application container lifecycle | Correlate label and unfiltered inventories with name and full ID; verify ownership before removal; permit failed-close retry | Original 20/31; candidate 31/31; real readiness mismatch and cleanup |
+
+The CDP compatibility contract permits omitted response session IDs;
+an explicitly conflicting session ID is rejected. The native wire
+probe observed matching session IDs on its two flat-session requests.
+
+The application lifecycle controls cover malformed create
+acknowledgements, failed cleanup retry, inconsistent inventory and
+lost removal acknowledgements. Those failure injections use synthetic
+adapters. The real runtime test instead exercised successful startup,
+same-origin browser fetch and a deliberate readiness-token mismatch.
+
+### Evidence by source baseline
+
+| Checkpoint | Accepted observation |
+| --- | --- |
+| 87F, historical local QA | 1,785 Node tests / 222 files; ten browser modes, 150 gates, 133 screenshots |
+| 87H-B4 | Three real application modes, 55 gates, 35 screenshots |
+| 87H-C3B | Standalone WebGL smoke and intervention matrix, 19 application gates, 12 total screenshots |
+| 87H-D3A | 121/121 installed targeted tests: 54 observer, 36 CDP/Chrome and 31 app lifecycle |
+| 87H-D3B, V4 | App lifecycle smoke with 73 observed readiness mismatches; default application smoke 12/12 gates, one screenshot |
+| Intermediate V4 discovery | 227 canonical test files; 1,901 projected Full Node tests, not yet executed at that checkpoint |
+
+These are checkpoint-specific observations, not additive independent
+test counts or proof of current full-suite certification. The later
+source revisions require fresh final regression and browser acceptance.
+
+The real D3B run reported unchanged Docker inventory and no residual
+QA Chrome root processes or profiles within the inspected scope.
+Both container inventory queries depend on the same Docker daemon.
+Correlated daemon failures, races, forced shutdown and power loss are
+not comprehensively certified. Local evidence hashes detect drift
+against trusted expected values; they are not digital signatures.
+
+See the [local QA guide](../scripts/qa/README.md). Raw local reports
+remain separate from public documentation. QA-02 GitHub CI, merge,
+release and deployment are not represented as complete.
