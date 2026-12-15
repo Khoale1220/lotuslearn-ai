@@ -39,8 +39,8 @@ See [architecture and data flow](ARCHITECTURE.md).
 ### Container Environment & Runtime
 - **Runtime Base**: Node.js `>=22.0.0`.
 - **Build Output**: `npm run build` produces:
-  - `dist/` (client-side static SPA bundle)
-  - `dist/server.js` (compiled single-file Node 22 ESM server)
+  - `dist/client/` (public client-side static SPA bundle)
+  - `dist/server.js` (private compiled single-file Node 22 ESM server; never served as a static artifact)
 - **Startup Command**: `node dist/server.js` (invoked via `npm start`).
 - **Port Contract**: Respects `process.env.PORT` (defaults to `3000`). Cloud Run injects `PORT=8080` automatically.
 - **Reverse Proxy Trust**: The Express server specifies `app.set('trust proxy', 1)` to correctly resolve `req.ip` behind Cloud Run's reverse proxy without trusting spoofed client headers.

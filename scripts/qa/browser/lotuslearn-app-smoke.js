@@ -18543,7 +18543,7 @@ try {
 
   const distIdentity = await docker([
     "exec", appId,
-    "sha256sum", "/qa/repo/dist/index.html"
+    "sha256sum", "/qa/repo/dist/client/index.html"
   ]);
 
   const diskSha = distIdentity.split(/\s+/)[0];
@@ -18636,7 +18636,7 @@ try {
   if (html.includes("/favicon.svg")) {
     const faviconIdentity = await docker([
       "exec", appId,
-      "sha256sum", "/qa/repo/dist/favicon.svg"
+      "sha256sum", "/qa/repo/dist/qa-client/favicon.svg"
     ]);
 
     const favicon = await fetch(

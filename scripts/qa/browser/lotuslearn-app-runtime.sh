@@ -98,7 +98,7 @@ build)
 
     npm run build
 
-    test -s dist/index.html
+    test -s dist/client/index.html
     test -s dist/server.js
 
     python3 -B - <<'PY'
@@ -106,8 +106,8 @@ from pathlib import Path
 from shutil import copy2
 from hashlib import file_digest
 
-dist = Path("dist")
-client = dist / "qa-client"
+dist = Path("dist/client")
+client = dist.parent / "qa-client"
 public = Path("public")
 
 assert dist.is_dir() and not dist.is_symlink()
@@ -145,10 +145,7 @@ for item in sorted(dist.rglob("*")):
 
     rel = item.relative_to(dist).as_posix()
 
-    if rel == "server.js":
-        continue
-
-    assert rel not in {"server.js.map", "qa-client"}
+    assert rel not in {"server.js", "server.js.map", "qa-client"}
 
     allowed = (
         rel == "index.html"
@@ -186,7 +183,7 @@ print("QA_CLIENT_ARTIFACT_COUNT=" + str(len(frontend)))
 print("QA_CLIENT_ARTIFACTS=PASS")
 PY
 
-    cmp dist/index.html dist/qa-client/index.html
+    cmp dist/client/index.html dist/qa-client/index.html
 
     node --input-type=module - <<'JS'
 import assert from "node:assert/strict";
@@ -338,7 +335,7 @@ PY
     echo "ACTUAL_APP_STARTING"
 
     test -s dist/qa-client/index.html
-    cmp dist/index.html dist/qa-client/index.html
+    cmp dist/client/index.html dist/qa-client/index.html
     test ! -e dist/qa-client/server.js
     test ! -e dist/qa-client/server.js.map
 

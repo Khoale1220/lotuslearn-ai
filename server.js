@@ -6,6 +6,7 @@ import { fileURLToPath } from "url";
 import apiRoutes from "./server/routes/api.js";
 import { structuredRequestLogger } from "./server/middleware/logger.js";
 import { getAppConfig } from "./server/config/index.js";
+import { mountProductionStatic } from "./server/middleware/productionStatic.js";
 dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -81,11 +82,9 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(process.cwd(), "dist");
-    app.use(express.static(distPath));
-    app.get("*", (_req, res) => {
-      res.sendFile(path.resolve(distPath, "index.html"));
-    });
+    mountProductionStatic(
+      app, path.resolve(process.cwd(), "dist", "client")
+    );
   }
   app.listen(PORT, "0.0.0.0", () => {
     console.log(
