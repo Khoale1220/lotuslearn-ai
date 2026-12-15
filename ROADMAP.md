@@ -1,5 +1,44 @@
 # LotusLearn - Roadmap
 
+## QA-02 local milestone - certified V6 (13 December 2026)
+
+The exact V6 worktree completed local QA-02 certification on 13 December 2026 (87I-V6-C-R1). This is not a GitHub CI, merge, production or release approval.
+
+- Full Node regression: 1,907/1,907; 228 canonical test files.
+- Browser acceptance: 10/10 modes, 150 gates, 133 screenshots.
+- Final closure: 77/77 checks; local milestone 100%.
+
+Six browser modes were recovered from revalidated native PASS evidence (original process exit codes unavailable); four were freshly executed after resume. Screenshot hashes and dimensions were checked, not pixel equivalence. No fresh standalone Python regression was executed for V6.
+
+Next: documentation synchronization, semantic release review, separately approved Git integration, then remote CI and release review. No release action is implied by local acceptance.
+
+### Historical intermediate milestones (before V6)
+
+The following roadmap records earlier progress and projected work at those checkpoints.
+
+Status at 87H-D3B: defensive remediation integrated; final Full
+regression and browser certification pending. This is not a released
+milestone.
+
+- 87H-A/B: defensive discovery, observer remediation and focused browser
+  recertification.
+- 87H-C: CDP contract hardening, Chrome lifecycle controls, native wire
+  validation and focused real-browser recertification.
+- 87H-D: application ownership and cleanup hardening, 121/121 installed
+  targeted tests and real Docker/Chrome lifecycle recertification.
+- 87H-E: review and integrate evidence-scoped engineering documentation.
+- 87H-F: defensive closure and evidence consolidation.
+- 87I: fresh Full regression against the projected 1,901-test baseline
+  and all ten application browser modes.
+
+The V4 discovery inventory was 227 Node test files. The earlier
+87F local run passed 1,785 tests across 222 files; its results are not
+substitutes for the next Full run. GitHub CI, commit, push, merge,
+release and deployment require their own applicable gates.
+
+The November release and original planning sections below remain
+historical context.
+
 ## Current accepted release - November 2026
 
 - PR #57: Classroom World, teacher intervention persistence and release

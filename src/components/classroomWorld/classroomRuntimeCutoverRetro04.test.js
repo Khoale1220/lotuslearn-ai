@@ -55,7 +55,7 @@ function evaluate(view, search) {
       window: { location: { search } },
       classroomIntelligenceStore: store,
       teacherInterventionStatus: status,
-      handleTeacherIntervention: handler
+      handleClassroomTeacherIntervention: handler
     },
     { timeout: 1000 }
   );

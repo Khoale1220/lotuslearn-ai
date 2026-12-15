@@ -98,7 +98,7 @@ test("shared suspense boundary preserves exclusive runtime and prop identity", (
 
         classroomIntelligenceStore: store,
         teacherInterventionStatus: status,
-        handleTeacherIntervention: handler
+        handleClassroomTeacherIntervention: handler
       },
       { timeout: 1000 }
     );

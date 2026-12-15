@@ -7,6 +7,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 var vite_config_default = defineConfig(() => {
   return {
+    build: { outDir: "dist/client", emptyOutDir: true },
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {

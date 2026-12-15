@@ -96,7 +96,7 @@ test(
       () => {
         const matches =
           appSource.match(
-            /<EliteClassroomPreviewWorld\b(?=[^<>]*\bonTeacherIntervention=\{handleTeacherIntervention\})(?![^<>]*\bonTeacherIntervention\s*=[^<>]*\bonTeacherIntervention\s*=)[^<>]*?\/>/gu,
+            /<EliteClassroomPreviewWorld\b(?=[^<>]*\bonTeacherIntervention=\{handleClassroomTeacherIntervention\})(?![^<>]*\bonTeacherIntervention\s*=[^<>]*\bonTeacherIntervention\s*=)[^<>]*?\/>/gu,
           ) ?? [];
 
         assert.equal(

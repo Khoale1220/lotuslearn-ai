@@ -83,6 +83,44 @@ data contracts and deployment boundaries.
 | Operational tooling | Docker, Prometheus, Alertmanager |
 | Verification | Node test runner, pytest, Ruff, oxlint, GitHub Actions |
 
+## QA-02 local acceptance status - certified V6 (13 December 2026)
+
+The exact V6 worktree completed local QA-02 certification on 13 December 2026 (87I-V6-C-R1). This is not a GitHub CI, merge, production or release approval.
+
+| Certified V6 metric | Result |
+| --- | --- |
+| Full local Node regression | 1,907/1,907 across 228 canonical test files |
+| Browser acceptance | 10/10 modes; 150/150 gates; 133 screenshots |
+| Final evidence closure | 77/77 checks; 952 indexed payloads |
+| Local QA-02 milestone | 100%; release authorization pending |
+
+Six browser modes were recovered from revalidated native PASS evidence (original process exit codes unavailable); four were freshly executed after resume. Screenshot hashes and dimensions were checked, not pixel equivalence. No fresh standalone Python regression was executed for V6.
+
+### Historical intermediate evidence (before V6)
+
+The following figures describe the earlier worktree and its then-pending checks, not the certified V6 outcome.
+
+QA-02 introduces automated real-browser acceptance and defensive
+lifecycle controls in the local QA worktree. This is a release
+candidate, not a merged or deployed QA-02 release.
+
+| Evidence | Scope and result |
+| --- | --- |
+| Earlier QA-02 full local regression (87F) | 1,785/1,785 across 222 test files |
+| Historical canonical Node discovery (V4) | 227 test files |
+| Installed targeted regression (87H-D3A) | 121/121 tests |
+| Intermediate runtime acceptance (87H-D3B) | App lifecycle positive and readiness-negative controls; default smoke 12/12 gates |
+| Historical projected Full regression | 1,901 tests; not yet run at this checkpoint |
+| All-mode browser certification at this historical checkpoint | Pending |
+
+The earlier 87F evidence covers ten application modes, 150 acceptance
+gates and 133 screenshots. It is historical evidence, not fresh
+certification of the current worktree.
+
+See the [QA engineering case study](docs/ENGINEERING_CASE_STUDY.md)
+and [local QA guide](scripts/qa/README.md). Independent GitHub CI,
+merge and release approval remain separate requirements.
+
 ## Verified release baseline
 
 The November 2026 release was integrated through

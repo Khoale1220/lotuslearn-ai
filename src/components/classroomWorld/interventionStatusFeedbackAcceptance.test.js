@@ -25,7 +25,7 @@ test("App owns canonical intervention request lifecycle", () => {
 test("Existing synchronous orchestrator remains intact", () => {
   assert.match(
     app,
-    /onTeacherIntervention=\{handleTeacherIntervention\}/
+    /onTeacherIntervention=\{handleClassroomTeacherIntervention\}/
   );
 
   assert.doesNotMatch(

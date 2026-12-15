@@ -246,7 +246,7 @@ test("App connects the canonical callback exactly once", () => {
 
   assert.equal(
     (elements[0].match(
-      /onTeacherIntervention=\{handleTeacherIntervention\}/gu
+      /onTeacherIntervention=\{handleClassroomTeacherIntervention\}/gu
     ) ?? []).length,
     1
   );

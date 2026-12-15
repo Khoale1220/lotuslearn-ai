@@ -55,12 +55,15 @@ For a clean worktree:
 
     .\scripts\qa\Invoke-LotusLearnQa.ps1 -Mode Full
 
-To enforce an expected regression test count:
+To enforce an expected regression test count (illustrative syntax only):
 
-    .\scripts\qa\Invoke-LotusLearnQa.ps1 -Mode Full -ExpectedTests 1770
+    # .\scripts\qa\Invoke-LotusLearnQa.ps1 -Mode Full -ExpectedTests <reviewed-count>
 
-The expected count is optional and must be updated when the
-repository intentionally adds or removes tests.
+The expected count is optional and must match the intended source
+baseline. At the earlier V4 checkpoint, 1,901 was a projected count;
+87F had passed 1,785 tests. See the certified V6 outcome below.
+For a worktree with untracked files, also supply the complete approved
+list as described below.
 
 ## Approved untracked files
 
@@ -68,9 +71,10 @@ Explicitly declare new source files that belong in the snapshot.
 
 Example:
 
-    $files = @("scripts/qa/README.md")
+    $files = @("scripts/qa/browser/app-lifecycle.test.js")
     .\scripts\qa\Invoke-LotusLearnQa.ps1 -Mode Full -IncludeUntracked $files
 
+The example is illustrative only, not the complete QA-02 approval list.
 The list must match the actual non-ignored untracked files.
 
 The orchestrator intentionally rejects staged changes, tracked
@@ -157,6 +161,80 @@ Coverage includes:
 
 The fixture creates a temporary local commit.
 It does not push to a remote repository.
+
+## QA-02 automated browser acceptance
+
+The browser scripts in [browser/](browser/) exercise a real isolated
+Chrome instance, a disposable application container and application
+acceptance with a separate PostgreSQL 18 QA database.
+
+Before execution, verify the exact approved worktree, Docker image
+identities, Chrome executable and fresh evidence directory. Use a
+runtime source manifest with schemaVersion 1 covering every pending
+Git path and its expected raw SHA-256 and Git blob. Regenerate the
+manifest after any approved source or documentation change; a stale
+manifest must not be reused.
+
+From the repository root, after explicitly setting the PowerShell
+variables for the approved runtime image ID, PostgreSQL image ID,
+absolute Chrome path, unused evidence paths, expected HEAD and branch,
+and verified source manifest path, the runner interfaces are:
+
+    node scripts/qa/browser/browser-smoke.js $ChromeExecutable $BrowserEvidenceDir
+    node scripts/qa/browser/app-lifecycle-smoke.js $RuntimeImageId $ChromeExecutable $LifecycleEvidenceDir
+    node scripts/qa/browser/lotuslearn-app-smoke.js $RuntimeImageId $PostgresImageId $ChromeExecutable $EvidenceDir $ExpectedHead $ExpectedBranch $SourceManifest
+
+The last command runs the default smoke. For each additional mode,
+use a different unused evidence path and append one flag:
+
+- --lesson-board-matrix
+- --dynamic-component-matrix
+- --session-privacy-matrix
+- --native-input-matrix
+- --movement-matrix
+- --aim-interaction-matrix
+- --roster-matrix
+- --hud-isolation-matrix
+- --intervention-matrix
+
+The runner expects existing local images. Do not substitute a floating
+tag for an approved image identity. Use the local Docker engine and
+do not point QA at an existing application database. Inspect exit
+codes, report verdicts, source identity, screenshots, database scope
+and cleanup. Compare container/network/volume and QA Chrome
+process/profile inventories before and after; do not use global prune
+or terminate personal Chrome processes.
+
+### Local QA-02 evidence status - certified V6
+
+The exact V6 worktree completed local QA-02 certification on 13 December 2026 (87I-V6-C-R1). This is not a GitHub CI, merge, production or release approval.
+
+- Full Node: 1,907/1,907 across 228 canonical test files.
+- Browser: 10/10 modes, 150/150 gates, 133 screenshots.
+- Runtime source manifest: 29 entries; source inventory: 133 identities.
+- Final closure: 77/77 checks, 952 indexed payloads.
+
+Six browser modes were recovered from revalidated native PASS evidence (original process exit codes unavailable); four were freshly executed after resume. Screenshot hashes and dimensions were checked, not pixel equivalence. No fresh standalone Python regression was executed for V6.
+
+The example above illustrates the expected-count option only. The certified V6 plan expected 1,907 tests and explicitly approved 15 untracked paths. A count alone does not identify an approved snapshot; use an exact reviewed manifest, include-list and expected count for any future execution. A later committed candidate requires its own reviewed inputs.
+
+### Historical intermediate evidence (before V6)
+
+The following status and pending targets apply to the earlier worktree.
+
+At the earlier V4 checkpoint on 13 December 2026, the local worktree had
+227 discovered Node test files. The installed targeted regression passed
+121/121 tests.
+The real app lifecycle fixture passed, including a deliberate
+readiness mismatch and verified cleanup. The default application
+smoke verified the V4 runtime manifest. Earlier browser evidence
+is scoped to its own source baseline.
+
+At that checkpoint, the Full regression target was 1,901 tests; fresh
+Full and all-ten-mode browser certification were pending. Synthetic failure
+injection is not evidence of real daemon outages, correlated inventory
+failures or forced-termination resilience. Local acceptance does not
+replace GitHub CI or release approval.
 
 ## Troubleshooting
 
