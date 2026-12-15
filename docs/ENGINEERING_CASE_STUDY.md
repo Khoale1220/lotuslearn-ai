@@ -100,10 +100,26 @@ The transformation workflow checks dbt parsing, compilation, builds,
 tests and operational-to-analytical parity.
 
 The governance workflow evaluates candidate metadata against a trusted
-baseline on pull requests.
+baseline on pull requests; PR #66 also enables main-push evaluation.
 
 These mechanisms demonstrate correctness and change-control practices;
 they do not establish production data volumes or real-user outcomes.
+
+## Governance incident and recovery - December 2026
+
+After PR #65, both workflow runs concluded successfully but the required
+metadata governance job was skipped on the main push. The event guard
+limited it to pull requests. PR #66 repaired the event and commit-pair
+contract without changing the governance evaluator.
+
+The repaired main commit completed all five required CI jobs.
+The missing historical evaluation was separately executed against the
+original exact baseline/candidate pair in isolated PostgreSQL and Python
+environments. The historical skipped GitHub job was preserved.
+
+This case distinguishes a workflow conclusion from required-job coverage,
+a forward fix from retrospective assurance, and an attestation from
+a rerun of the original GitHub runner.
 
 ## 6. Release evidence
 
