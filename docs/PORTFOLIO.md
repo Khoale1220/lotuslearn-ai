@@ -33,6 +33,36 @@ represented as a separately deployed HTTP service.
 
 See the [architecture guide](ARCHITECTURE.md).
 
+## Certified portfolio baseline - 15 December 2026
+
+The engineering baseline is commit `8a94a5bbbb5237822e7f999250bc02ab80c7287b`.
+PR #65 integrated QA and static-asset security remediation; PR #66
+restored governance execution on main pushes. All five required CI
+jobs succeeded on this exact main commit.
+
+Composite local evidence: 1,933/1,933 Node tests (78 suites),
+681/681 ordinary Python tests plus 49/49 subtests,
+188/188 dbt execution results, 17/17 PostgreSQL migrations,
+operational-to-analytical parity, and native browser acceptance
+(10 modes, 150 gates, 133 verified screenshots).
+Earlier results and an exact QA-only correction were reconciled with
+fresh browser acceptance; this is not a full regression rerun on every
+later commit.
+
+The original PR #65 main-push governance job remains recorded as skipped.
+A separate retrospective exact-pair governance attestation passed;
+it does not rewrite the historical CI result.
+
+Repository ruleset 29553266 protects main with pull requests, five
+required checks, strict freshness, conversation resolution, merge commits
+and no configured bypass actors. Zero human approvals accommodates the
+solo-maintainer workflow. The ruleset is configured and read back, not
+tested by an intentional prohibited push.
+
+This is a source-portfolio certification baseline, not a certified cloud
+deployment, measured production workload or real-student outcome.
+The older sections below describe their original historical scopes.
+
 ## Engineering case studies
 
 ### 1. Durable persistence and idempotent retry

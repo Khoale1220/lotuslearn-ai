@@ -64,8 +64,8 @@ measured capacity guarantees.
 | **CPU Allocation** | 1 vCPU | 2 vCPU | Express primarily handles I/O and JSON streaming; 1 vCPU is sufficient for portfolio traffic. |
 | **Memory Allocation** | 1 GiB | 2 GiB | Accommodates 25 MB max body size for multimodal image scans without memory pressure. |
 | **Concurrency** | 30 | 50 | Node.js event loop handles concurrent asynchronous model requests efficiently. |
-| **Min Instances** | 0 (Scale to zero) | 1 (Warm baseline) | `0` minimizes costs when the portfolio is idle; warm instance eliminates cold starts. |
-| **Max Instances** | 3 | 10 | **Cost Safety Guardrail**: Prevents runaway billing if subjected to automated traffic. |
+| **Min Instances** | 0 (Scale to zero) | 1 (Warm baseline) | `0` minimizes costs when the portfolio is idle; a warm instance can reduce cold-start frequency. |
+| **Max Instances** | 3 | 10 | **Cost Safety Guardrail**: Limits concurrent instance count; not a spending cap. |
 | **Execution Timeout**| 120 seconds | 180 seconds | Accommodates multi-stage LLM chains and verifier analysis without premature client aborts. |
 
 ---
@@ -128,8 +128,11 @@ gcloud run deploy lotuslearn-ai \
 - **Liveness & Readiness**: `GET /healthz` returns `{"status": "ok"}` (HTTP 200). Use for Cloud Run startup and liveness probes.
 - **Diagnostic Endpoint**: `GET /health` returns operational metadata (environment, privacy provider identity). Omits marketing labels and secret keys.
 
-### Zero-PII Structured Logging
-All request logs emitted by `server/middleware/logger.ts` record:
-- HTTP method, URL path, response status, duration in milliseconds.
-- Execution analysis ID and stage durations.
-- **Zero Raw PII**: Student names, student answer text, uploaded images, and detected PII strings are strictly excluded from server logs.
+### Structured HTTP logging and privacy boundary
+The HTTP middleware `server/middleware/logger.js` emits timestamp,
+request ID, method, route, response status, duration and an optional
+analysis run ID. It does not serialize request bodies in that log entry.
+Stage-specific telemetry is a separate concern. Request identifiers and
+routes must not contain sensitive data; production log sinks, redaction,
+retention and access controls require separate validation.
+

@@ -1,6 +1,20 @@
 # LotusLearn - Roadmap
 
-## QA-02 local milestone - certified V6 (13 December 2026)
+## Current release roadmap - 15 December 2026
+
+- PR #65 and PR #66: merged.
+- Composite technical evidence and exact-main CI: certified.
+- Historical governance: separately attested; original skipped job preserved.
+- Main branch ruleset: active and read-back verified.
+- Next: synchronize portfolio documentation, verify the documentation-only
+  delta and CI, then authorize a source portfolio release.
+- Cloud/staging deployment, production rollback and career packaging
+  remain separate work.
+
+The sections below retain historical milestones, not outstanding tasks
+from those checkpoints.
+
+## Historical QA-02 local milestone - certified V6 (13 December 2026)
 
 The exact V6 worktree completed local QA-02 certification on 13 December 2026 (87I-V6-C-R1). This is not a GitHub CI, merge, production or release approval.
 
@@ -10,7 +24,7 @@ The exact V6 worktree completed local QA-02 certification on 13 December 2026 (8
 
 Six browser modes were recovered from revalidated native PASS evidence (original process exit codes unavailable); four were freshly executed after resume. Screenshot hashes and dimensions were checked, not pixel equivalence. No fresh standalone Python regression was executed for V6.
 
-Next: documentation synchronization, semantic release review, separately approved Git integration, then remote CI and release review. No release action is implied by local acceptance.
+At that checkpoint, next: documentation synchronization, semantic release review, separately approved Git integration, then remote CI and release review. No release action is implied by local acceptance.
 
 ### Historical intermediate milestones (before V6)
 
@@ -39,7 +53,7 @@ release and deployment require their own applicable gates.
 The November release and original planning sections below remain
 historical context.
 
-## Current accepted release - November 2026
+## Historical accepted baseline - November 2026
 
 - PR #57: Classroom World, teacher intervention persistence and release
   runtime acceptance.
