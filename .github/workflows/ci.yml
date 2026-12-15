@@ -105,7 +105,7 @@ jobs:
 
   metadata_governance:
     name: Metadata Governance Policy Gate
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -139,8 +139,8 @@ jobs:
           --health-retries 12
 
     env:
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
-      CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+      BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+      CANDIDATE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event.after }}
 
       BASE_DATABASE_URL: >-
         postgresql://postgres:postgres_ci_password@127.0.0.1:5432/lotuslearn_test
@@ -153,17 +153,91 @@ jobs:
       LOTUSLEARN_DBT_THREADS: "4"
 
     steps:
+      - name: Validate governance event commit pair
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+
+
+          def validate_event(event_name, ref, runtime_sha,
+                             event, base, candidate):
+
+              for value in (base, candidate):
+                  if (
+                      not isinstance(value, str)
+                      or re.fullmatch(r"[0-9a-f]{40}", value) is None
+                      or value == "0" * 40
+                  ):
+                      raise ValueError("INVALID_GOVERNANCE_COMMIT_SHA")
+
+              if event_name == "pull_request":
+                  pr = event.get("pull_request") or {}
+
+                  expected_base = (pr.get("base") or {}).get("sha")
+                  expected_candidate = (pr.get("head") or {}).get("sha")
+
+                  # PR GITHUB_SHA may be a synthetic merge commit.
+                  # Preserve explicit PR base/head semantics.
+
+              elif event_name == "push":
+                  if ref != "refs/heads/main" or event.get("ref") != ref:
+                      raise ValueError("UNEXPECTED_GOVERNANCE_PUSH_REF")
+
+                  for flag in ("created", "deleted", "forced"):
+                      if event.get(flag) is not False:
+                          raise ValueError(
+                              "UNSUPPORTED_GOVERNANCE_PUSH_" + flag.upper()
+                          )
+
+                  expected_base = event.get("before")
+                  expected_candidate = event.get("after")
+
+                  if candidate != runtime_sha:
+                      raise ValueError("PUSH_CANDIDATE_RUNTIME_SHA_MISMATCH")
+
+                  if base == candidate:
+                      raise ValueError("PUSH_COMMIT_PAIR_NOT_DISTINCT")
+
+              else:
+                  raise ValueError("UNSUPPORTED_GOVERNANCE_EVENT")
+
+              if (base, candidate) != (expected_base, expected_candidate):
+                  raise ValueError("GOVERNANCE_EVENT_COMMIT_PAIR_MISMATCH")
+
+              return True
+
+
+          if __name__ == "__main__":
+              with open(os.environ["GITHUB_EVENT_PATH"],
+                        encoding="utf-8") as handle:
+                  event = json.load(handle)
+
+              validate_event(
+                  os.environ["GITHUB_EVENT_NAME"],
+                  os.environ["GITHUB_REF"],
+                  os.environ["GITHUB_SHA"],
+                  event,
+                  os.environ["BASE_SHA"],
+                  os.environ["CANDIDATE_SHA"],
+              )
+
+              print("Governance event commit pair: VALIDATED")
+          PY
+
       - name: Checkout trusted baseline
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ env.BASE_SHA }}
           path: baseline
           persist-credentials: false
 
       - name: Checkout candidate
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ env.CANDIDATE_SHA }}
           path: candidate
           persist-credentials: false
 
